@@ -106,7 +106,14 @@ pub fn bare_id(id: &str) -> String {
 /// Where the content of an email is kept: the same email in two folders (or
 /// after a move) shares it, so it is downloaded once.
 fn body_key(folder: &str, uidvalidity: Option<u32>, card: &Card) -> String {
-    match card.message_id.as_deref().map(bare_id).filter(|m| !m.is_empty()) {
+    // A draft changes at every save and becomes the sent email with the same
+    // Message-ID: its content is its own, never shared.
+    let mid = card
+        .message_id
+        .as_deref()
+        .map(bare_id)
+        .filter(|m| !m.is_empty() && !card.draft);
+    match mid {
         // A copy without its attachments has the original's Message-ID: it
         // must not be served the original's content, nor serve its own to it.
         Some(mid) => match &card.removed_mark {
@@ -138,6 +145,23 @@ pub fn delete_for(key: &str) -> Result<()> {
     Ok(())
 }
 
+/// Changes to copies made by older versions, each done once
+/// (PRAGMA user_version counts them).
+fn upgrade(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < 1 {
+        // Up to 2.19.1 a draft's content was kept under its Message-ID, which
+        // the email sent from it shares: that email showed the draft. Those
+        // contents are forgotten, to be read again from the server.
+        conn.execute(
+            "DELETE FROM bodies WHERE key LIKE 'mid:%' AND instr(raw, CAST('X-Pigeonhole-Format:' AS BLOB)) > 0",
+            [],
+        )?;
+        conn.execute_batch("PRAGMA user_version = 1")?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// Opens (or creates) the local copy of an account.
     pub fn open(key: &str) -> Result<Store> {
@@ -151,6 +175,7 @@ impl Store {
     pub fn open_at(path: &Path) -> Result<Store> {
         let conn = Connection::open(path).with_context(|| format!("cannot open the local copy {}", path.display()))?;
         conn.execute_batch(SCHEMA).context("cannot prepare the local copy")?;
+        upgrade(&conn).context("cannot update the local copy")?;
         Ok(Store { conn })
     }
 
@@ -158,6 +183,7 @@ impl Store {
     pub fn in_memory() -> Result<Store> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
+        upgrade(&conn)?;
         Ok(Store { conn })
     }
 
@@ -744,7 +770,67 @@ mod tests {
             to_only: "me@example.com".into(),
             size: 0,
             removed_mark: None,
+            draft: false,
         }
+    }
+
+    #[test]
+    fn the_email_sent_from_a_draft_is_never_served_the_draft() {
+        let mut s = Store::in_memory().unwrap();
+        // The draft was reopened, so this computer keeps its (unfinished) content.
+        let mut draft = card(3, "Me", "Call", "call@x", &[], 10);
+        draft.draft = true;
+        s.save_cards("Drafts", Some(1), &[draft], false).unwrap();
+        s.put_raw("Drafts", 3, b"X-Pigeonhole-Format: rich\r\n\r\nHi, the link is")
+            .unwrap();
+        // Sent: the copy in Sent has the same Message-ID, and its own content.
+        s.save_cards("Sent", Some(1), &[card(9, "Me", "Call", "call@x", &[], 11)], false)
+            .unwrap();
+        assert_eq!(s.raw("Sent", 9).unwrap(), None, "read from the server");
+        s.put_raw("Sent", 9, b"Hi, the link is https://meet.example/abc")
+            .unwrap();
+        assert_eq!(
+            s.raw("Sent", 9).unwrap().as_deref(),
+            Some(&b"Hi, the link is https://meet.example/abc"[..])
+        );
+    }
+
+    #[test]
+    fn drafts_kept_by_older_versions_are_forgotten_once() {
+        let path = std::env::temp_dir().join(format!("pigeonhole-upgrade-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let s = Store::open_at(&path).unwrap();
+            let add = |key: &str, raw: &[u8]| {
+                s.conn
+                    .execute(
+                        "INSERT INTO bodies (key, raw, size, last_access) VALUES (?1, ?2, ?3, 0)",
+                        params![key, raw, raw.len() as i64],
+                    )
+                    .unwrap();
+            };
+            add("mid:call@x", b"Subject: Call\r\nX-Pigeonhole-Format: rich\r\n\r\nHi");
+            add("mid:other@x", b"Subject: Other\r\n\r\nKept");
+            add(
+                "uid:Drafts/1/4",
+                b"X-Pigeonhole-Format: plain\r\n\r\nA draft of its own",
+            );
+            s.conn.execute_batch("PRAGMA user_version = 0").unwrap();
+        }
+        let s = Store::open_at(&path).unwrap();
+        let keys: Vec<String> = s
+            .conn
+            .prepare("SELECT key FROM bodies ORDER BY key")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(keys, ["mid:other@x", "uid:Drafts/1/4"]);
+        let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 1);
+        drop(s);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
