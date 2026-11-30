@@ -36,6 +36,10 @@ pub struct Card {
     /// header): it shares its Message-ID with the original, but not its content.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed_mark: Option<String>,
+    /// A draft saved by this app (its X-Pigeonhole-Format header): the email
+    /// sent from it will have the same Message-ID, but not the same content.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
 }
 
 /// An attachment that can be downloaded from the reader.
@@ -213,6 +217,9 @@ pub fn parse_card(uid: u32, raw: &[u8], flagged: bool, seen: bool, fallback_date
             .collect();
         (!mark.is_empty()).then_some(mark)
     });
+    let draft = parsed
+        .as_ref()
+        .is_some_and(|m| m.headers().get(crate::smtp::DRAFT_FORMAT_HEADER).is_some());
     let has_attachments = parsed.as_ref().is_some_and(|m| {
         // Once attachments were removed, only those left count: the email
         // stays "mixed", with notes where the files were.
@@ -283,6 +290,7 @@ pub fn parse_card(uid: u32, raw: &[u8], flagged: bool, seen: bool, fallback_date
         to_only,
         size: 0,
         removed_mark,
+        draft,
     }
 }
 
@@ -1112,6 +1120,14 @@ iVBORw0KGgo=\r\n\
         assert!(!parse_card(1, &both, false, false, 0).has_attachments);
         // Each removal has its own mark.
         assert_ne!(parse_card(1, &both, false, false, 0).removed_mark, card.removed_mark);
+    }
+
+    #[test]
+    fn a_draft_of_this_app_is_known_by_its_card() {
+        let draft = b"From: me@example.com\r\nSubject: Call\r\nMessage-ID: <call@example.com>\r\nX-Pigeonhole-Format: rich\r\n\r\nHi\r\n";
+        assert!(parse_card(1, draft, false, false, 0).draft);
+        let sent = b"From: me@example.com\r\nSubject: Call\r\nMessage-ID: <call@example.com>\r\n\r\nHi\r\n";
+        assert!(!parse_card(1, sent, false, false, 0).draft);
     }
 
     #[test]
