@@ -59,6 +59,16 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<Installed, String> 
 /// Starts the app again (after the new version was put in place).
 #[tauri::command]
 pub fn restart_app(app: tauri::AppHandle) {
+    // macOS: Tauri's restart runs `open -n` while this copy is still running,
+    // and a second copy gets its own icon in the Dock. Instead a small waiter
+    // opens the app once this one has closed, as if from the Dock or Finder.
+    #[cfg(target_os = "macos")]
+    if let Ok(bundle) = mac::running_bundle() {
+        if mac::reopen_after_exit(&bundle).is_ok() {
+            app.exit(0);
+            return;
+        }
+    }
     app.restart();
 }
 
@@ -127,7 +137,7 @@ mod mac {
     }
 
     /// The .app this process runs from.
-    fn running_bundle() -> Result<PathBuf> {
+    pub(super) fn running_bundle() -> Result<PathBuf> {
         let exe = std::env::current_exe()?;
         let bundle = exe
             .ancestors()
@@ -139,6 +149,30 @@ mod mac {
             "running from a quarantined copy"
         );
         Ok(bundle.to_path_buf())
+    }
+
+    /// Opens `bundle` with Launch Services once this process has ended: a
+    /// detached shell waits for it (the path goes in as `$0`, never in the script).
+    pub(super) fn reopen_after_exit(bundle: &Path) -> Result<()> {
+        run_after_exit(std::process::id(), "/usr/bin/open", bundle)
+    }
+
+    /// Runs `program path` once process `pid` has ended, from a detached shell
+    /// (the path goes in as an argument, never into the script).
+    pub(super) fn run_after_exit(pid: u32, program: &str, path: &Path) -> Result<()> {
+        use std::os::unix::process::CommandExt;
+        let script = format!("while /bin/kill -0 {pid} 2>/dev/null; do /bin/sleep 0.2; done; exec {program} \"$0\"");
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0)
+            .spawn()
+            .context("cannot start the app again")?;
+        Ok(())
     }
 
     pub fn replace_app(dmg: &Path) -> Result<()> {
@@ -268,6 +302,22 @@ mod tests {
             vec![std::ffi::OsString::from("Pigeonhole.app")],
             "no copies left behind"
         );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_app_is_opened_again_only_after_this_one_has_closed() {
+        let root = std::env::temp_dir().join(format!("pigeonhole-reopen-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let opened = root.join("opened 'quoted' $(app)");
+        let mut running = std::process::Command::new("/bin/sleep").arg("1").spawn().unwrap();
+        super::mac::run_after_exit(running.id(), "/usr/bin/touch", &opened).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(!opened.exists(), "not while the old copy runs");
+        running.wait().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        assert!(opened.exists(), "once it has closed, with the path as it is");
         fs::remove_dir_all(&root).unwrap();
     }
 }
