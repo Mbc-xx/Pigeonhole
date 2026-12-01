@@ -20,6 +20,7 @@ async function openSettings(lookOf = null) {
     showSettingsTab("account");
     renderAccountLooks(lookOf);
     $("set-bcc").value = s.default_bcc;
+    $("set-compact-copies").checked = !!s.compact_copies;
     $("settings-email").textContent = "Account: " + s.email;
     $("set-name").value = s.display_name;
     $("set-smtp").value = s.smtp_server;
@@ -174,6 +175,7 @@ $("settings-form").addEventListener("submit", async (ev) => {
         signature: mainSignature.signature,
         signature_html: mainSignature.signature_html,
         default_bcc: $("set-bcc").value,
+        compact_copies: $("set-compact-copies").checked,
         use_system_contacts: $("set-contacts").checked,
         load_remote_images: $("set-remote").checked,
         important_allow: $("set-allow").value.split(/[\n,;]+/),
@@ -232,6 +234,7 @@ $("settings-form").addEventListener("submit", async (ev) => {
     state.signature = mainSignature.signature;
     state.signatureHtml = mainSignature.signature_html;
     state.defaultBcc = $("set-bcc").value.trim();
+    state.compactCopies = $("set-compact-copies").checked;
     state.undoSendSeconds = parseInt($("set-undo-send").value, 10);
     state.loadRemoteImages = $("set-remote").checked;
     $("settings").hidden = true;

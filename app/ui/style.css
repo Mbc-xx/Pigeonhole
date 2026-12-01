@@ -696,8 +696,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .compose-fields { display: flex; flex-direction: column; gap: 6px; padding: 4px 16px 10px; }
 .compose-fields label, .compose-fields .field-row { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; color: var(--muted); }
 .compose-fields .field-row[hidden] { display: none; }
-.compose-fields .to-row { grid-template-columns: 70px minmax(0, 1fr) auto; column-gap: 10px; }
-.compose-fields .to-row .link-btn { color: var(--muted); font-size: 13px; }
+/* The button sits after the field: its gap is its own margin, so the field lines up with Cc and Bcc. */
+.compose-fields .to-row { grid-template-columns: 70px minmax(0, 1fr) auto; }
+.compose-fields .to-row .link-btn { margin-left: 10px; color: var(--muted); font-size: 13px; }
 .compose-fields .to-row .link-btn:hover { color: var(--accent-ink); }
 .compose-fields .to-row .link-btn[hidden] { display: none; }
 /* Recipients as chips: click to select (then copy), double-click to edit, drag between To / Cc / Bcc. */

@@ -111,6 +111,9 @@ pub struct Settings {
     /// The actions of an open email as icons only (the name in the tooltip).
     #[serde(default = "default_true")]
     pub compact_actions: bool,
+    /// New emails show Cc and Bcc only when they hold someone (a "Cc Bcc" button shows them).
+    #[serde(default)]
+    pub compact_copies: bool,
     /// Where emails are read and written: "light", "dark" or "theme".
     #[serde(default = "default_mail_surface")]
     pub mail_surface: String,
@@ -335,6 +338,7 @@ impl Default for Settings {
             cache_max_mb: default_cache_mb(),
             prefetch: true,
             compact_actions: true,
+            compact_copies: false,
             mail_surface: default_mail_surface(),
             theme_per_account: false,
             after_action: default_after_action(),
@@ -454,6 +458,7 @@ impl Settings {
             cache_max_mb: from.cache_max_mb,
             prefetch: from.prefetch,
             compact_actions: from.compact_actions,
+            compact_copies: from.compact_copies,
             mail_surface: if from.theme_per_account {
                 self.mail_surface.clone()
             } else {

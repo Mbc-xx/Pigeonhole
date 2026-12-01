@@ -52,6 +52,7 @@ const state = {
   accountUnread: {}, // account -> unread Inbox emails, as last seen
   unreadChecked: {}, // account -> when it was last asked
   defaultBcc: "", // addresses added in Bcc of every new email and reply
+  compactCopies: false, // Cc and Bcc only when they hold someone (Settings → Writing)
   loadRemoteImages: false, // load remote images in every email without asking
   onlyUnread: false,
   onlyImportant: false,

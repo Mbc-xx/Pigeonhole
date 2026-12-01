@@ -28,9 +28,10 @@ function composeSnapshot() {
     .join("\u0000");
 }
 
-/// Cc and Bcc show only when they hold someone, or once asked for with "Cc Bcc".
+/// Cc and Bcc are always shown, unless Settings → Writing asks for them only
+/// when they hold someone (then "Cc Bcc" next to To shows them).
 function showCopyRows(open) {
-  if (open) compose.copiesShown = true;
+  if (open || !state.compactCopies) compose.copiesShown = true;
   const filled = (id) => compose.rcpt[id]?.length > 0 || $(id).value.trim() !== "";
   const cc = compose.copiesShown || filled("compose-cc");
   const bcc = compose.copiesShown || filled("compose-bcc");
