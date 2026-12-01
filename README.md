@@ -194,7 +194,8 @@ previous or next one. **?** lists them all.
 Light, dark or system theme, six colored themes and a theme of your own from
 any color (every tone is worked out from it, text stays readable). Emails can be
 read on a light or dark background whatever the theme. Four interface sizes,
-0–2 lines of preview, compact icon-only actions.
+0–2 lines of preview, compact icon-only actions. Scrollbars are thin and in
+the theme's colors, and on Windows the title bar follows a dark theme.
 
 ### Opening .eml files
 
@@ -215,6 +216,17 @@ emails or only the important ones. "Important" is one choice used everywhere:
 the Important filter, notifications and counts. It means people you wrote to,
 your contacts and optionally your colleagues, and optionally only emails with
 you in To, not just in Cc (aliases of an account can be added).
+
+### Updates
+
+Once a day the bell in the top bar asks GitHub whether a newer Pigeonhole is
+out, and shows what it brings. **Install update** downloads the installer from
+this repository's releases and uses it only if it matches the SHA-256 that
+GitHub lists for it. On macOS the new app takes the place of the old one and
+Pigeonhole restarts (if it cannot, the disk image opens so you can drag it to
+Applications). On Windows the installer opens and Pigeonhole closes. The same
+daily check looks for known vulnerabilities in the app's components on osv.dev;
+nothing about you or your mail is sent, and it can be turned off in the bell.
 
 ## Mail services
 

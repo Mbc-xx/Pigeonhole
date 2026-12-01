@@ -1,4 +1,4 @@
-// The bell in the top bar: known vulnerabilities in the components built into
+// The bell in the top bar: a newer version published on GitHub, and known vulnerabilities in the components built into
 // this version of Pigeonhole, checked on OSV.dev once a day (see security.rs).
 // The number on the bell counts the advisories not yet seen; the bell turns red
 // while a vulnerability is open, until a new version without it is installed.
@@ -13,11 +13,13 @@ function showSecurityBell(view) {
   const bell = $("open-security");
   bell.classList.toggle("alert", vulns.length > 0);
   $("security-count").textContent = view.unseen ? String(view.unseen) : "";
-  bell.title = vulns.length
+  const update = view.available ? `Pigeonhole ${view.available.version} is available · ` : "";
+  bell.classList.toggle("update", !!view.available);
+  bell.title = update + (vulns.length
     ? `Security: ${vulns.length} ${vulns.length === 1 ? "vulnerability" : "vulnerabilities"} to fix with an update`
     : view.checked_at
       ? `Security: no known vulnerabilities${view.advisories.length ? ` · ${view.advisories.length} to keep an eye on` : ""}`
-      : "Security of the app's components";
+      : "Security of the app's components");
   if (!$("security").hidden) renderSecurity();
 }
 
@@ -85,6 +87,7 @@ function renderSecurity() {
 
   const list = $("security-list");
   list.replaceChildren();
+  if (v.available) list.append(updateBox(v.available, v.running, v.available_unseen));
   const seen = new Set(v.seen);
   const isNew = (a) => !seen.has(`${a.id} ${a.package} ${a.version}`);
   const vulns = v.advisories.filter((a) => a.kind === "vulnerability");
@@ -101,6 +104,77 @@ function renderSecurity() {
   if (notices.length) {
     list.append(el("h3", "settings-sub", `To keep an eye on (${notices.length})`));
     for (const a of notices) list.append(securityItem(a, isNew(a)));
+  }
+}
+
+/// The first lines of the release notes, as plain text.
+function notesPreview(notes) {
+  const lines = (notes || "").split("\n");
+  const install = lines.findIndex((l) => /^#+\s*install/i.test(l.trim()));
+  return (install >= 0 ? lines.slice(0, install) : lines)
+    .map((l) => l.replace(/^#+\s*/, "").replace(/^[-*]\s+/, "• ").replace(/\*\*|`/g, "").trim())
+    .filter((l) => l)
+    .slice(0, 6)
+    .join("\n");
+}
+
+let updateInstalling = false;
+
+/// A newer version on GitHub: what it brings, and the button to install it.
+function updateBox(r, running, isNew) {
+  const box = el("article", "update-box");
+  const head = el("div", "security-item-head");
+  head.append(el("strong", "", `Pigeonhole ${r.version} is available`), el("span", "muted", `you have ${running}${r.published ? " · published " + r.published : ""}`));
+  if (isNew) head.append(el("span", "security-tag new", "New"));
+  box.append(head);
+  const notes = notesPreview(r.notes);
+  if (notes) box.append(el("p", "update-notes", notes));
+  const row = el("div", "update-actions");
+  if (r.asset) {
+    const install = el("button", "primary", updateInstalling ? `Downloading ${r.version}…` : "Install update");
+    install.type = "button";
+    install.disabled = updateInstalling;
+    install.title = `${r.asset.name} · ${formatSize(r.asset.size)}, from GitHub, checked against its published digest`;
+    install.addEventListener("click", () => installUpdate(r));
+    row.append(install);
+  } else {
+    row.append(el("span", "muted small", "No installer for this computer in this release."));
+  }
+  row.append(linkButton("What's new", r.page));
+  box.append(row);
+  return box;
+}
+
+async function installUpdate(r) {
+  if (!$("composer").hidden) return toast("Finish or close the email you are writing first.", "info");
+  const how = IS_MAC
+    ? "It is downloaded from GitHub, checked, and put in place of this version; then Pigeonhole restarts."
+    : "It is downloaded from GitHub and checked; then the installer opens and Pigeonhole closes.";
+  const go = await ask(`Install Pigeonhole ${r.version}? ${how}`, [
+    { label: "Cancel", value: false },
+    { label: "Install", value: true, kind: "primary" },
+  ]);
+  if (!go) return;
+  updateInstalling = true;
+  renderSecurity();
+  let result;
+  try {
+    result = await invoke("install_update");
+  } catch (e) {
+    return toast("Update not installed: " + e);
+  } finally {
+    updateInstalling = false;
+    renderSecurity();
+  }
+  if (result === "restart") {
+    const now = await ask(`Pigeonhole ${r.version} is installed. Restart now to use it?`, [
+      { label: "Later", value: false },
+      { label: "Restart now", value: true, kind: "primary" },
+    ]);
+    if (now) invoke("restart_app");
+    else toast(`Pigeonhole ${r.version} starts the next time you open the app.`, "info");
+  } else if (result === "opened") {
+    await ask(`The disk image of Pigeonhole ${r.version} is open: drag Pigeonhole onto Applications, replacing the old one, then open it again.`, [{ label: "OK", value: true, kind: "primary" }]);
   }
 }
 
@@ -126,6 +200,9 @@ async function runSecurityCheck(force) {
     securityChecking = false;
     showSecurityBell(view);
     if (force && !view.error) toast(view.advisories.some((a) => a.kind === "vulnerability") ? "Check done: there are vulnerabilities to fix" : "Check done: no known vulnerabilities");
+    if (view.available_new && state.notify !== "off") {
+      showNotification(`Pigeonhole ${view.available.version} is available`, "Open the bell in the top bar to install it.", { security: true }).catch(() => {});
+    }
     if (view.new.length && state.notify !== "off") {
       const a = view.new[0];
       const more = view.new.length > 1 ? ` (+${view.new.length - 1} more)` : "";

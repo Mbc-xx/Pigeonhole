@@ -4,6 +4,7 @@
 mod contacts;
 mod notifications;
 mod security;
+mod updater;
 
 use kanbanmail_core::{
     account::{self, Account, Provider, SentCopy},
@@ -2417,7 +2418,7 @@ async fn pick_attachments(window: tauri::Window) -> CmdResult<Vec<PickedFile>> {
             .map_err(|e| format!("could not read {name}: {e}"))?;
         if bytes.is_empty() {
             return Err(format!(
-                "{name} is empty (if it is in the cloud, download it to this Mac first)"
+                "{name} is empty (if it is in the cloud, download it to this computer first)"
             ));
         }
         out.push(PickedFile {
@@ -2889,6 +2890,8 @@ fn main() {
             security::security_check,
             security::security_seen,
             security::security_auto,
+            updater::install_update,
+            updater::restart_app,
             prepare_notifications,
             open_contact,
             open_notification_settings,

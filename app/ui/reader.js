@@ -605,7 +605,7 @@ async function openReader(folder, card, opts = {}) {
     }
     $("reader-body").replaceChildren(
       isOfflineError(e)
-        ? el("p", "muted offline-note", "This email is not on this Mac yet and the server cannot be reached. It will open when the connection is back.")
+        ? el("p", "muted offline-note", "This email is not on this computer yet and the server cannot be reached. It will open when the connection is back.")
         : gone
           ? el("p", "muted", `This email is no longer in ${folderLabel(folder)}: it was moved or deleted, and it was not found in another folder.`)
           : el("pre", "error", String(e)),
@@ -614,7 +614,7 @@ async function openReader(folder, card, opts = {}) {
 }
 
 /// Where an email is now, after it left `folder`: in the lists already loaded,
-/// in the copy on this Mac, then on the server. null when it is nowhere.
+/// in the copy on this computer, then on the server. null when it is nowhere.
 async function findMovedEmail(folder, card) {
   const id = mailId(card.message_id);
   if (!id) return null;
@@ -761,10 +761,6 @@ function updateConvBar() {
   // A single email has its own actions: the bar is only for whole conversations.
   $("conv-bar").hidden = n < 2;
   $("conv-label").textContent = `Whole conversation · ${n} emails`;
-  for (const b of document.querySelectorAll("#conv-bar .conv-btn")) {
-    const badge = b.querySelector(".conv-n") || b.appendChild(el("span", "conv-n"));
-    badge.textContent = String(n);
-  }
   const what = n > 1 ? `all ${n} emails of the conversation` : "this email";
   const pinned = members.some((m) => m.card.flagged);
   $("conv-pin").classList.toggle("active", pinned);
@@ -1241,7 +1237,7 @@ function renderReaderBody() {
     frame.srcdoc =
       `<!doctype html><html><head><meta charset="utf-8">` +
       `<meta http-equiv="Content-Security-Policy" content="${readerRemoteAllowed ? FRAME_CSP_REMOTE_IMAGES : FRAME_CSP}">` +
-      `<style>body{font:14px/1.5 -apple-system,Segoe UI,sans-serif;margin:16px;color:#1c1f24;overflow-wrap:anywhere}img{max-width:100%}${dark?.inside || ""}</style>` +
+      `<style>body{font:14px/1.5 -apple-system,Segoe UI,sans-serif;margin:16px;color:#1c1f24;overflow-wrap:anywhere}html{scrollbar-width:thin;scrollbar-color:#0004 transparent}img{max-width:100%}${dark?.inside || ""}</style>` +
       `</head><body>${html}</body></html>`;
     body.replaceChildren(frame);
     $("reader-toggle").textContent = "Show plain text";

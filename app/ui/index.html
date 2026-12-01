@@ -255,9 +255,9 @@
         <button type="button" id="compose-close" class="icon-btn" title="Close"><svg class="icon"><use href="#i-close"/></svg></button>
       </header>
       <div class="compose-fields">
-        <div class="field-row"><span>To</span><div class="rcpt"><input id="compose-to" type="text" placeholder="name@example.com, other@example.com" autocomplete="off"></div></div>
-        <div class="field-row"><span>Cc</span><div class="rcpt"><input id="compose-cc" type="text" autocomplete="off"></div></div>
-        <div class="field-row"><span>Bcc</span><div class="rcpt"><input id="compose-bcc" type="text" autocomplete="off" placeholder="Blind copy: nobody sees these addresses"></div></div>
+        <div class="field-row to-row"><span>To</span><div class="rcpt"><input id="compose-to" type="text" placeholder="name@example.com, other@example.com" autocomplete="off"></div><button type="button" id="compose-show-copies" class="link-btn" title="Add Cc and Bcc recipients">Cc Bcc</button></div>
+        <div class="field-row" id="compose-cc-row"><span>Cc</span><div class="rcpt"><input id="compose-cc" type="text" autocomplete="off"></div></div>
+        <div class="field-row" id="compose-bcc-row"><span>Bcc</span><div class="rcpt"><input id="compose-bcc" type="text" autocomplete="off" placeholder="Blind copy: nobody sees these addresses"></div></div>
         <label>Subject <input id="compose-subject" type="text"></label>
       </div>
       <div class="compose-tools">
@@ -648,8 +648,8 @@
             <span id="save-folder-path" class="muted small"></span>
           </div>
           <div class="field">
-            <span class="field-label">Copy on this Mac</span>
-            <p class="muted small">Emails are kept on this Mac so they open instantly, can be searched and read without a connection, and changes made offline are sent later. Recent emails of the Inbox and the board columns are downloaded in the background.</p>
+            <span class="field-label">Copy on this computer</span>
+            <p class="muted small">Emails are kept on this computer so they open instantly, can be searched and read without a connection, and changes made offline are sent later. Recent emails of the Inbox and the board columns are downloaded in the background.</p>
             <p id="cache-stats" class="muted small"></p>
             <div class="row-2">
               <label>Space it may use
@@ -663,7 +663,7 @@
               </label>
               <label class="toggle"><input id="set-prefetch" type="checkbox"> Download recent emails in the background</label>
             </div>
-            <div><button type="button" id="clear-cache">Clear the copy on this Mac</button></div>
+            <div><button type="button" id="clear-cache">Clear the copy on this computer</button></div>
           </div>
           <div class="field">
             <span class="field-label">Export and import</span>
@@ -690,12 +690,12 @@
   <div id="security" class="reader-backdrop" hidden>
     <div class="settings-card security-card" role="dialog" aria-modal="true" aria-labelledby="security-title">
       <header class="settings-head">
-        <h2 id="security-title">Security</h2>
+        <h2 id="security-title">Updates and security</h2>
         <p id="security-summary" class="muted small security-summary"></p>
       </header>
       <div id="security-list" class="tab-panels security-list"></div>
       <footer class="settings-buttons">
-        <label class="toggle small"><input id="security-auto" type="checkbox"> Check once a day <span class="muted">(sends component names and versions to osv.dev)</span></label>
+        <label class="toggle small" title="Asks GitHub for the latest version of Pigeonhole, and sends the names and versions of its components to osv.dev. Nothing about you or your mail is sent."><input id="security-auto" type="checkbox"> Check once a day <span class="muted">(GitHub, osv.dev)</span></label>
         <span class="spacer"></span>
         <button type="button" id="security-check">Check now</button>
         <button type="button" id="security-close" class="primary">Close</button>

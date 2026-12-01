@@ -71,6 +71,12 @@ pub struct Report {
     /// Why the last check failed, if it did.
     #[serde(default)]
     pub error: Option<String>,
+    /// The latest version published on GitHub, from the same daily check.
+    #[serde(default)]
+    pub update: Option<crate::updates::Release>,
+    /// The version of `update` already shown in the panel.
+    #[serde(default)]
+    pub update_seen: String,
 }
 
 fn yes() -> bool {
@@ -87,6 +93,8 @@ impl Default for Report {
             seen: Vec::new(),
             auto: true,
             error: None,
+            update: None,
+            update_seen: String::new(),
         }
     }
 }
@@ -145,10 +153,19 @@ pub fn parse_components(json: &str) -> Vec<Component> {
         .collect()
 }
 
-fn http() -> Result<reqwest::Client> {
+pub(crate) fn http() -> Result<reqwest::Client> {
+    client(Duration::from_secs(30))
+}
+
+/// For downloads of a few megabytes on a slow connection.
+pub(crate) fn http_slow() -> Result<reqwest::Client> {
+    client(Duration::from_secs(600))
+}
+
+fn client(timeout: Duration) -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .tls_backend_preconfigured(crate::imap::tls_config())
-        .timeout(Duration::from_secs(30))
+        .timeout(timeout)
         .user_agent("Pigeonhole")
         .build()
         .context("cannot set up HTTPS")

@@ -33,3 +33,37 @@ test("the bell turns red only for vulnerabilities and counts what is new", async
   assert.equal(app.$("security-count").textContent, "");
   assert.match(bell.title, /1 vulnerability to fix/);
 });
+
+test("a newer version shows in the bell, and installs from it after a yes", async () => {
+  const available = {
+    version: "9.1.0", page: "https://github.com/Mbc-xx/Pigeonhole/releases/tag/v9.1.0", published: "2026-12-01",
+    notes: "## What's new\n- **Thinner** scrollbars\n\n## Install\nOpen the dmg",
+    asset: { name: "Pigeonhole_9.1.0_x64-setup.exe", url: "https://github.com/Mbc-xx/Pigeonhole/releases/download/v9.1.0/x.exe", size: 9000000, sha256: "a".repeat(64) },
+  };
+  const view = { checked_at: 1, components: 300, error: null, seen: [], auto: true, advisories: [], unseen: 1, new: [], running: "9.0.0", available, available_unseen: true, available_new: false };
+  const app = await openApp({ handlers: { security_status: () => view, security_seen: () => ({ ...view, unseen: 0, available_unseen: false }), install_update: () => "closing" } });
+  await new Promise((r) => setTimeout(r, 50));
+  const bell = app.$("open-security");
+  assert.equal(app.$("security-count").textContent, "1");
+  assert.equal(bell.classList.contains("alert"), false, "an update is news, not an alarm");
+  assert.match(bell.title, /^Pigeonhole 9\.1\.0 is available/);
+
+  bell.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const box = app.document.querySelector(".update-box");
+  assert.ok(box, "the panel starts with the new version");
+  assert.match(box.textContent, /Pigeonhole 9\.1\.0 is available/);
+  assert.match(box.textContent, /you have 9\.0\.0/);
+  assert.match(box.querySelector(".update-notes").textContent, /• Thinner scrollbars/);
+  assert.doesNotMatch(box.querySelector(".update-notes").textContent, /Install|dmg/, "how to install is not news");
+
+  // Nothing is downloaded before the user says yes.
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "Install update").click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(app.called("install_update").length, 0);
+  assert.match(app.$("dialog-message").textContent, /Install Pigeonhole 9\.1\.0\?/);
+  [...app.$("dialog-buttons").querySelectorAll("button")].find((b) => b.textContent === "Install").click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(app.called("install_update").length, 1);
+  assert.deepEqual(app.called("install_update")[0], {}, "the interface sends no link: the backend uses the release it checked");
+});

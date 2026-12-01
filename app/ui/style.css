@@ -20,6 +20,8 @@
   /* A very thin edge in contrast with the surface: darker on light themes, lighter on dark ones. */
   --edge: color-mix(in srgb, var(--text) 16%, transparent);
   --hairline: 0.5px;
+  /* The edge of a field you can type in: empty fields are outlined, not filled. */
+  --field-line: color-mix(in srgb, var(--text) 20%, transparent);
   --r-s: 9px;
   --r-m: 12px;
   --r-l: 16px;
@@ -164,7 +166,10 @@
   color-scheme: light;
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: thin; }
+/* Thin scrollbars in the theme's colors: on Windows they are always on screen,
+   and the system's wide grey ones looked out of place. */
+:root { scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) transparent; }
 html, body { height: 100%; margin: 0; }
 body {
   font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -274,9 +279,11 @@ button.primary:hover { background: var(--accent); filter: brightness(1.08); }
   min-width: 0;
   white-space: nowrap;
 }
-.column-head h2 { margin: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.column-head h2 { margin: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 2.5em; }
+/* In a narrow column the folder's name goes first, then the unread count, the title last. */
+.column-head .unread { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .column-head .count { font-size: 12px; }
-.column-head .folder { margin-left: auto; font-size: 11px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.column-head .folder { margin-left: auto; flex: 0 1000 auto; font-size: 11px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cards {
   flex: 1;
   overflow-y: auto;
@@ -426,10 +433,12 @@ span.draft-tag { cursor: default; }
 .card.pinned .pin-btn .icon { fill: currentColor; }
 .card .from-line .clip { width: 13px; height: 13px; color: var(--muted); align-self: center; }
 /* Narrow columns: archive/delete only on hover, over the date. */
-@container (max-width: 230px) {
-  .card .from-line { padding-right: 22px; }
-  .card .archive-btn, .card .trash-btn { display: none; }
-  .card:hover .archive-btn, .card:hover .trash-btn { display: inline-block; }
+@container (max-width: 300px) {
+  .card .from-line { padding-right: 0; }
+  .card.pinned .from-line { padding-right: 22px; }
+  .card .archive-btn, .card .trash-btn, .card:not(.pinned) .pin-btn { display: none; }
+  .card:hover .card-btn { display: inline-block; }
+  .card:focus-within .card-btn { display: inline-block; }
   .card:hover .card-actions { box-shadow: -10px 0 8px -4px var(--card); }
   .card.pinned:hover .card-actions { box-shadow: -10px 0 8px -4px var(--pinned-bg); }
 }
@@ -486,12 +495,6 @@ body:has(#composer.minimized:not([hidden])) .reader-dock { right: 352px; max-wid
 }
 .conv-bar[hidden] { display: none; }
 .conv-label { flex: 1; min-width: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conv-n {
-  position: absolute; top: -5px; right: -6px;
-  min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px;
-  background: var(--accent); color: var(--accent-text);
-  font-size: 9px; font-weight: 700; line-height: 15px; text-align: center;
-}
 .conv-btn {
   position: relative;
   display: inline-flex;
@@ -692,6 +695,11 @@ button:disabled { opacity: 0.6; cursor: default; }
 .composer { position: relative; width: min(920px, 100%); height: min(780px, 100%); }
 .compose-fields { display: flex; flex-direction: column; gap: 6px; padding: 4px 16px 10px; }
 .compose-fields label, .compose-fields .field-row { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; color: var(--muted); }
+.compose-fields .field-row[hidden] { display: none; }
+.compose-fields .to-row { grid-template-columns: 70px minmax(0, 1fr) auto; column-gap: 10px; }
+.compose-fields .to-row .link-btn { color: var(--muted); font-size: 13px; }
+.compose-fields .to-row .link-btn:hover { color: var(--accent-ink); }
+.compose-fields .to-row .link-btn[hidden] { display: none; }
 /* Recipients as chips: click to select (then copy), double-click to edit, drag between To / Cc / Bcc. */
 .rcpt {
   display: flex;
@@ -702,9 +710,9 @@ button:disabled { opacity: 0.6; cursor: default; }
   max-height: 104px; /* about four rows of chips, then it scrolls */
   overflow-y: auto;
   padding: 2px 4px;
-  border: var(--hairline) solid var(--edge);
+  border: 1px solid var(--field-line);
   border-radius: var(--r-s);
-  background: var(--field);
+  background: transparent;
   color: var(--text);
   cursor: text;
 }
@@ -740,11 +748,14 @@ button:disabled { opacity: 0.6; cursor: default; }
 .composer input, .composer textarea, .settings-card input, .settings-card select, .settings-card textarea, .tab-panel input {
   font: inherit;
   color: var(--text);
-  background: var(--field);
-  border: var(--hairline) solid var(--edge);
+  background: transparent;
+  border: 1px solid var(--field-line);
   border-radius: var(--r-s);
   padding: 7px 9px;
 }
+.composer input:focus, .settings-card input:focus, .settings-card select:focus, .settings-card textarea:focus, .tab-panel input:focus { outline: none; border-color: var(--accent); }
+/* What cannot be changed keeps the grey fill, so it no longer looks like the fields you type in. */
+.composer input:disabled, .settings-card input:disabled, .settings-card input[readonly], .settings-card select:disabled, .tab-panel input:disabled, .tab-panel input[readonly] { background: var(--field); border-color: transparent; }
 .composer textarea {
   flex: 1;
   margin: 0 16px;
@@ -1203,6 +1214,10 @@ body.resizing { cursor: col-resize; user-select: none; }
   gap: 12px;
 }
 .toast.info { background: var(--accent); }
+/* Advice, not an error: in the theme's own colors. */
+.toast.info-notice { background: var(--card); color: var(--text); border: var(--hairline) solid var(--edge); box-shadow: var(--shadow-lift); }
+.toast.info-notice button { background: transparent; color: var(--text); border-color: var(--field-line); }
+.toast.info-notice button:hover { background: var(--hover); border-color: var(--accent); }
 .toast.wide { padding: 12px 18px; font-weight: 600; }
 .toast button { background: rgba(255, 255, 255, 0.18); color: #fff; border-color: rgba(255, 255, 255, 0.5); font-weight: 600; padding: 3px 10px; }
 .toast button:hover { background: rgba(255, 255, 255, 0.3); border-color: #fff; }
@@ -1345,3 +1360,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 .remove-atts label.toggle { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; font-weight: normal; overflow-wrap: anywhere; }
 .remove-atts label.toggle input { flex: none; width: auto; margin: 0; }
 .remove-atts .save-first { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border, #d0d4da); }
+
+/* A newer version on GitHub, at the top of the bell's panel. */
+.update-box { margin-bottom: 14px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--r-m); background: var(--accent-soft); }
+.update-notes { margin: 6px 0 10px; white-space: pre-line; font-size: 13px; color: var(--text); }
+.update-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }

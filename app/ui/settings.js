@@ -1016,6 +1016,7 @@ function clearChipSelection(except = null) {
 
 function renderChips(id) {
   const input = $(id);
+  if (id === "compose-cc" || id === "compose-bcc") showCopyRows(false);
   const box = input.parentElement;
   for (const c of box.querySelectorAll(".chip")) c.remove();
   input.dataset.placeholder ??= input.placeholder;

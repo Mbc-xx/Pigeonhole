@@ -28,6 +28,23 @@ function composeSnapshot() {
     .join("\u0000");
 }
 
+/// Cc and Bcc show only when they hold someone, or once asked for with "Cc Bcc".
+function showCopyRows(open) {
+  if (open) compose.copiesShown = true;
+  const filled = (id) => compose.rcpt[id]?.length > 0 || $(id).value.trim() !== "";
+  const cc = compose.copiesShown || filled("compose-cc");
+  const bcc = compose.copiesShown || filled("compose-bcc");
+  $("compose-cc-row").hidden = !cc;
+  $("compose-bcc-row").hidden = !bcc;
+  $("compose-show-copies").hidden = cc && bcc;
+}
+
+$("compose-show-copies").addEventListener("click", () => {
+  const ccWasShown = !$("compose-cc-row").hidden;
+  showCopyRows(true);
+  $(ccWasShown ? "compose-bcc" : "compose-cc").focus();
+});
+
 function composeDraft() {
   return {
     to: recipientValue("compose-to"),
@@ -95,6 +112,8 @@ async function openComposer({ to = "", cc = "", bcc = state.defaultBcc, subject 
   setRecipients("compose-to", to);
   setRecipients("compose-cc", cc);
   setRecipients("compose-bcc", bcc);
+  compose.copiesShown = false;
+  showCopyRows(false);
   $("compose-subject").value = subject;
   $("compose-body").value = body;
   if (compose.rich) $("compose-rich").innerHTML = html ?? richFromText(body);
@@ -260,7 +279,7 @@ async function readFile(file) {
   if (!bytes.length) {
     throw new Error(
       file.size
-        ? "its content could not be read. If it is in iCloud Drive, OneDrive or Dropbox, make sure it is downloaded to this Mac, then attach it again"
+        ? "its content could not be read. If it is in iCloud Drive, OneDrive or Dropbox, make sure it is downloaded to this computer, then attach it again"
         : "the file is empty",
     );
   }
@@ -746,7 +765,7 @@ async function setPreview(on) {
   if (dark) frame.style.filter = dark.frame;
   frame.srcdoc =
     `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">` +
-    `<style>body{font:14px/1.5 -apple-system,Segoe UI,sans-serif;margin:12px 14px;color:#1c1f24}img{max-width:100%}${dark?.inside || ""}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:10px;color:#555}</style>` +
+    `<style>body{font:14px/1.5 -apple-system,Segoe UI,sans-serif;margin:12px 14px;color:#1c1f24}html{scrollbar-width:thin;scrollbar-color:#0004 transparent}img{max-width:100%}${dark?.inside || ""}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:10px;color:#555}</style>` +
     `</head><body>${html}</body></html>`;
   $("compose-preview-pane").replaceChildren(frame);
 }
