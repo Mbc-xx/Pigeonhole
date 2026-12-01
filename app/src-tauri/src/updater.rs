@@ -2,8 +2,9 @@
 //! `kanbanmail_core::updates`). Only the release saved by that check is used,
 //! never a link from the interface, and its installer must match GitHub's digest.
 //!
-//! macOS: the app in the disk image replaces this one where it is, then the app
-//! restarts. When that is not possible (no permission, a quarantined copy) the
+//! macOS: the contents of the app in the disk image replace this one's, inside
+//! the same app folder (so the icon kept in the Dock still finds it), then the
+//! app restarts. When that is not possible (no permission, a quarantined copy) the
 //! disk image is opened in Finder instead.
 //! Windows: the installer opens and the app closes so that it can be replaced.
 
@@ -158,6 +159,14 @@ mod mac {
             ],
         )?;
         let result = swap(&mount, &bundle, parent);
+        if result.is_ok() {
+            // Finder, the Dock and Launch Services read the new version (icon, name, version).
+            let _ = run(
+                "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+                [OsStr::new("-f"), bundle.as_os_str()],
+            );
+            let _ = run("touch", [bundle.as_os_str()]);
+        }
         let _ = run(
             "hdiutil",
             [OsStr::new("detach"), OsStr::new("-force"), mount.as_os_str()],
@@ -176,8 +185,11 @@ mod mac {
             bundle_id(&source)? == bundle_id(bundle)?,
             "the disk image holds another app"
         );
+        // The app's folder stays the same folder and only its Contents change:
+        // the Dock and Finder follow a folder, not its name, and a new folder
+        // left the icon kept in the Dock pointing at the deleted one.
         let staged = parent.join(".Pigeonhole-update.app");
-        let old = parent.join(".Pigeonhole-old.app");
+        let old = parent.join(".Pigeonhole-old-Contents");
         let _ = fs::remove_dir_all(&staged);
         let _ = fs::remove_dir_all(&old);
         // A full copy first: if it fails, nothing has changed.
@@ -185,12 +197,14 @@ mod mac {
             let _ = fs::remove_dir_all(&staged);
             return Err(e);
         }
-        fs::rename(bundle, &old).context("cannot move the old version")?;
-        if let Err(e) = fs::rename(&staged, bundle) {
-            let _ = fs::rename(&old, bundle);
+        let contents = bundle.join("Contents");
+        fs::rename(&contents, &old).context("cannot move the old version")?;
+        if let Err(e) = fs::rename(staged.join("Contents"), &contents) {
+            let _ = fs::rename(&old, &contents);
             let _ = fs::remove_dir_all(&staged);
             return Err(e).context("cannot put the new version in place");
         }
+        let _ = fs::remove_dir_all(&staged);
         let _ = fs::remove_dir_all(&old);
         Ok(())
     }
@@ -214,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn the_new_app_takes_the_place_of_the_old_one_and_another_app_never_does() {
+    fn the_new_version_fills_the_same_app_folder_and_another_app_never_does() {
         let root = std::env::temp_dir().join(format!("pigeonhole-swap-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (image, apps) = (root.join("image"), root.join("Applications"));
@@ -230,10 +244,23 @@ mod tests {
 
         fs::remove_dir_all(&image).unwrap();
         fake_app(&image.join("Pigeonhole.app"), "com.example.pigeonhole", "new");
+        let folder = |p: &Path| std::os::unix::fs::MetadataExt::ino(&fs::metadata(p).unwrap());
+        let before = folder(&installed);
         super::mac::swap(&image, &installed, &apps).unwrap();
         assert_eq!(
             fs::read_to_string(installed.join("Contents/MacOS/marker")).unwrap(),
             "new"
+        );
+        assert_eq!(folder(&installed), before, "the same app folder, as the Dock knows it");
+        let inside: Vec<_> = fs::read_dir(&installed)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(
+            inside,
+            vec![std::ffi::OsString::from("Contents")],
+            "nothing else in the app folder"
         );
         let left: Vec<_> = fs::read_dir(&apps).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(
