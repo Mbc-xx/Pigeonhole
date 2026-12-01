@@ -78,6 +78,7 @@ function applySettingsState(settings) {
   state.senders = settings.senders || [];
   state.displayName = settings.display_name || "";
   state.defaultBcc = settings.default_bcc;
+  state.compactCopies = !!settings.compact_copies;
   state.loadRemoteImages = settings.load_remote_images;
   state.allow = settings.important_allow;
   state.block = settings.important_block;

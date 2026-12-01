@@ -5,8 +5,18 @@ import { openApp } from "./harness.mjs";
 
 const tick = () => new Promise((r) => setTimeout(r, 120));
 
-test("Cc and Bcc show only when they hold someone, or once asked for", async () => {
+test("Cc and Bcc are always there, unless the settings ask for them only when needed", async () => {
   const app = await openApp();
+  const $ = (id) => app.document.getElementById(id);
+  app.run(`openComposer()`);
+  await tick();
+  assert.equal($("compose-cc-row").hidden, false, "shown by default");
+  assert.equal($("compose-bcc-row").hidden, false);
+  assert.equal($("compose-show-copies").hidden, true, "nothing to show: no button next to To");
+});
+
+test("compact Cc and Bcc show when they hold someone, or once asked for", async () => {
+  const app = await openApp({ settings: { compact_copies: true } });
   const $ = (id) => app.document.getElementById(id);
   app.run(`openComposer()`);
   await tick();

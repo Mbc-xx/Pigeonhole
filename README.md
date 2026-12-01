@@ -123,7 +123,8 @@ variables come from there.
   written in.
 - **Recipients as chips**: drag them between To, Cc and Bcc, copy them with ⌘C,
   edit one as "Name <address>", or paste a whole list from a spreadsheet or
-  Outlook. Suggestions come from your emails and the macOS address book.
+  Outlook. Suggestions come from your emails and the macOS address book. Cc and Bcc
+  can show only when they hold someone (Settings → Writing).
 - **Signatures**, one rich signature for each mailbox, and **extra senders**:
   mailboxes you only send from, each with its own SMTP server, chosen with From.
 - **Quick reply**: the Quick reply button (or ⌘↓) opens a field under the open
