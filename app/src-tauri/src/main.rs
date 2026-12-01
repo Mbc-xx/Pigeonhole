@@ -100,7 +100,16 @@ struct AppState {
     files: std::sync::Mutex<Vec<std::path::PathBuf>>,
     /// How many of `files` the window has already been given.
     files_given: std::sync::Mutex<usize>,
+    /// The people each account not in use has written to, for counting its
+    /// important emails: read from its Sent folder at most every few hours.
+    known_of: std::sync::Mutex<HashMap<String, (std::time::Instant, Known)>>,
 }
+
+/// The addresses an account has written to.
+type Known = Arc<std::collections::BTreeSet<String>>;
+
+/// How long the people an account has written to are kept before reading them again.
+const KNOWN_FOR: Duration = Duration::from_secs(6 * 3600);
 
 /// The folder name of `.eml` files opened with the app (no IMAP folder has it).
 const FILE_FOLDER: &str = "\u{1}file";
@@ -567,11 +576,24 @@ fn list_accounts() -> CmdResult<Vec<AccountEntry>> {
 /// None when they cannot be read: it is only a number in a menu, so a failure
 /// (offline, sign-in expired) is never reported as a problem of the account in use.
 #[tauri::command]
-async fn account_unread(id: String, state: State<'_, AppState>) -> CmdResult<Option<u32>> {
-    Ok(count_other_account(&id, &state).await)
+async fn account_unread(
+    id: String,
+    contacts: Option<Vec<String>>,
+    state: State<'_, AppState>,
+) -> CmdResult<Option<u32>> {
+    let contacts = contacts
+        .unwrap_or_default()
+        .iter()
+        .map(|c| c.trim().to_lowercase())
+        .collect();
+    Ok(count_other_account(&id, contacts, &state).await)
 }
 
-async fn count_other_account(id: &str, state: &AppState) -> Option<u32> {
+/// Unread Inbox emails of an account not in use: all of them, or with its
+/// "Only important emails" count the ones it would show as important (the
+/// same rule as the open account: known people, contacts, colleagues, rules;
+/// newsletters and notifications never).
+async fn count_other_account(id: &str, contacts: std::collections::BTreeSet<String>, state: &AppState) -> Option<u32> {
     let id = id.to_string();
     let account = account::list().ok()?.into_iter().find(|a| a.key() == id)?;
     let password = if account.oauth {
@@ -590,25 +612,37 @@ async fn count_other_account(id: &str, state: &AppState) -> Option<u32> {
                 (s, caps)
             }
         };
-        // Counting important emails needs the senders you know, which only the
-        // open account has: here the server counts those with you in To.
-        // Shared preferences from these settings, addresses from that account's.
-        let to = match Settings::load() {
-            Ok(s) if s.only_to_me && s.count_unread == "important" => {
-                let own = account::dir_of(&id)
-                    .ok()
-                    .flatten()
-                    .and_then(|d| Settings::load_from(&d).ok())
-                    .unwrap_or_default();
-                Settings {
-                    only_to_me: true,
-                    ..own
+        // That account's own settings: shared preferences are copied into them.
+        let own = account::dir_of(&id)
+            .ok()
+            .flatten()
+            .and_then(|d| Settings::load_from(&d).ok())
+            .unwrap_or_default();
+        let unread = if own.count_unread == "important" {
+            let cached = state.known_of.lock().ok().and_then(|m| {
+                m.get(&id)
+                    .filter(|(at, _)| at.elapsed() < KNOWN_FOR)
+                    .map(|(_, k)| k.clone())
+            });
+            let known = match cached {
+                Some(known) => known,
+                None => {
+                    let known = Arc::new(imap::sent_recipients(&mut session, 3000).await?);
+                    if let Ok(mut m) = state.known_of.lock() {
+                        m.insert(id.clone(), (std::time::Instant::now(), known.clone()));
+                    }
+                    known
                 }
-                .to_me(&account.email)
-            }
-            _ => Vec::new(),
+            };
+            let rule = kanbanmail_core::importance::Importance::new(&own, &account.email, (*known).clone(), contacts);
+            imap::unseen_cards(&mut session, "INBOX", 300)
+                .await?
+                .iter()
+                .filter(|c| rule.is_important(c))
+                .count() as u32
+        } else {
+            imap::folder_unseen(&mut session, "INBOX", &[]).await?
         };
-        let unread = imap::folder_unseen(&mut session, "INBOX", &to).await?;
         Ok::<_, anyhow::Error>((unread, session, caps))
     };
     let (unread, session, caps) = tokio::time::timeout(OPERATION_TIMEOUT, check).await.ok()?.ok()?;

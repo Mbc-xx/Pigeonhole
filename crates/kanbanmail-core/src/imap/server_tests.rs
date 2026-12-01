@@ -297,3 +297,36 @@ async fn in_the_trash_the_old_copy_is_simply_deleted() {
     assert_eq!(trash.len(), 1);
     assert_eq!(trash[0].raw, lighter);
 }
+
+#[tokio::test]
+async fn unread_emails_are_read_from_their_headers_and_judged_one_by_one() {
+    let mut mb = Mailbox::new(ALL, FOLDERS);
+    mb.deliver("INBOX", &email("Read already", "a@x", ""), &["\\Seen"], 1);
+    mb.deliver(
+        "INBOX",
+        &email("Newsletter", "b@x", "List-Unsubscribe: <https://shop.example/u>\n"),
+        &[],
+        2,
+    );
+    mb.deliver("INBOX", &email("From Anna", "c@x", ""), &[], 3);
+    let (_server, mut s) = start(mb).await;
+
+    let cards = unseen_cards(&mut s, "INBOX", 200).await.unwrap();
+    let mut got: Vec<_> = cards.iter().map(|c| (c.subject.as_str(), c.automated)).collect();
+    got.sort();
+    assert_eq!(got, [("From Anna", false), ("Newsletter", true)], "unread only");
+    let rule = crate::importance::Importance::new(
+        &crate::settings::Settings::default(),
+        "me@example.com",
+        ["anna@example.com".to_string()].into(),
+        Default::default(),
+    );
+    assert_eq!(
+        cards.iter().filter(|c| rule.is_important(c)).count(),
+        1,
+        "the newsletter is not counted"
+    );
+    let newest = unseen_cards(&mut s, "INBOX", 1).await.unwrap();
+    assert_eq!(newest.len(), 1, "at most as many as asked");
+    assert_eq!(newest[0].subject, "From Anna", "the newest ones");
+}

@@ -5,6 +5,7 @@ pub mod advisories;
 pub mod board;
 pub mod files;
 pub mod imap;
+pub mod importance;
 pub mod message;
 pub mod notes;
 pub mod oauth;

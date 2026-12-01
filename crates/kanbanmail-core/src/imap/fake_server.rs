@@ -279,6 +279,12 @@ fn fetch_line(seq: usize, mail: &Mail, items: &str) -> Vec<u8> {
     if items.contains("RFC822.SIZE") {
         out.extend(format!(" RFC822.SIZE {}", mail.raw.len()).bytes());
     }
+    if items.contains("BODY.PEEK[HEADER]") {
+        let raw = String::from_utf8_lossy(&mail.raw);
+        let end = raw.find("\n\n").map(|i| i + 2).unwrap_or(raw.len());
+        out.extend(format!(" BODY[HEADER] {{{end}}}\r\n").bytes());
+        out.extend(&mail.raw[..end]);
+    }
     if items.contains("BODY.PEEK[]") || items.contains("BODY[]") {
         let len = if items.contains("<0.") {
             mail.raw.len().min(32768)
@@ -430,6 +436,15 @@ fn answer(mailbox: &mut Mailbox, selected: &mut Option<String>, tag: &str, comma
                         .mails
                         .iter()
                         .filter(|m| m.raw.len() > n)
+                        .map(|m| m.uid.to_string())
+                        .collect();
+                    out.extend(format!("* SEARCH {}\r\n", found.join(" ")).replace(" \r", "\r").bytes());
+                }
+                "SEARCH" if upper.last().is_some_and(|a| a == "UNSEEN") => {
+                    let found: Vec<String> = mailbox.folders[&name]
+                        .mails
+                        .iter()
+                        .filter(|m| !m.flags.contains("\\Seen"))
                         .map(|m| m.uid.to_string())
                         .collect();
                     out.extend(format!("* SEARCH {}\r\n", found.join(" ")).replace(" \r", "\r").bytes());

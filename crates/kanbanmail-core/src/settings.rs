@@ -52,7 +52,8 @@ pub struct Settings {
     /// `my_addresses`) is in To, not only in Cc.
     #[serde(default)]
     pub only_to_me: bool,
-    /// Inbox unread counts: "all" or "important".
+    /// Inbox unread counts of this account: "all" or "important" (each account
+    /// its own, e.g. important only for a mailbox full of newsletters).
     #[serde(default = "default_count")]
     pub count_unread: String,
     /// Other addresses of this account that count as "sent to me" (aliases).
@@ -444,7 +445,6 @@ impl Settings {
             group_threads: from.group_threads,
             notify: from.notify.clone(),
             only_to_me: from.only_to_me,
-            count_unread: from.count_unread.clone(),
             theme: if from.theme_per_account {
                 self.theme.clone()
             } else {
@@ -478,6 +478,7 @@ impl Settings {
     pub fn for_new_account(from: &Settings) -> Settings {
         Settings {
             theme: from.theme.clone(),
+            count_unread: from.count_unread.clone(),
             mail_surface: from.mail_surface.clone(),
             ..Settings::default()
         }
@@ -537,6 +538,27 @@ mod tests {
         assert_eq!((other.theme.as_str(), other.zoom), ("dark", 120));
         assert_eq!(other.signature, "Theirs");
         assert_eq!(other.waiting_folder, "");
+    }
+
+    #[test]
+    fn each_account_keeps_its_own_unread_count() {
+        let work = Settings {
+            count_unread: "all".into(),
+            notify: "all".into(),
+            ..Settings::default()
+        };
+        let gmail = Settings {
+            count_unread: "important".into(),
+            ..Settings::default()
+        }
+        .with_shared_from(&work);
+        assert_eq!(gmail.count_unread, "important", "not taken from the other account");
+        assert_eq!(gmail.notify, "all", "notifications stay shared");
+        assert_eq!(
+            Settings::for_new_account(&gmail).count_unread,
+            "important",
+            "a new account starts like the one it was added from"
+        );
     }
 
     #[test]

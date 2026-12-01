@@ -4,7 +4,7 @@ use mail_parser::MessageParser;
 use serde::{Deserialize, Serialize};
 
 /// A board card.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Card {
     pub uid: u32,
     pub from: String,

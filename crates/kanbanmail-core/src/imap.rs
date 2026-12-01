@@ -1269,6 +1269,36 @@ pub async fn folder_unseen(session: &mut Session, folder: &str, to: &[String]) -
     Ok(mb.unseen.unwrap_or(0))
 }
 
+/// The newest `max` unread emails of a folder, from their headers only (no
+/// text is downloaded): enough to tell who sent them and whether a machine did.
+pub async fn unseen_cards(session: &mut Session, folder: &str, max: usize) -> Result<Vec<crate::message::Card>> {
+    session.open(folder).await?;
+    let mut uids: Vec<u32> = session
+        .conn
+        .uid_search("UNSEEN")
+        .await
+        .with_context(|| format!("cannot read {folder}"))?
+        .into_iter()
+        .collect();
+    uids.sort_unstable_by(|a, b| b.cmp(a));
+    uids.truncate(max);
+    if uids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let set = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+    let fetched: Vec<_> = session
+        .conn
+        .uid_fetch(set, "(UID BODY.PEEK[HEADER])")
+        .await
+        .with_context(|| format!("cannot read {folder}"))?
+        .try_collect()
+        .await?;
+    Ok(fetched
+        .iter()
+        .filter_map(|f| Some(crate::message::parse_card(f.uid?, f.header()?, false, false, 0)))
+        .collect())
+}
+
 /// How many emails a folder holds, read or not.
 pub async fn folder_total(session: &mut Session, folder: &str) -> Result<u32> {
     let mb = session
