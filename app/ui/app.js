@@ -757,7 +757,9 @@ function setAccountUnread(id, count) {
 async function askAccountUnread(id) {
   if (Date.now() - (state.unreadChecked[id] || 0) < UNREAD_CHECK_MS) return;
   state.unreadChecked[id] = Date.now();
-  const count = await invoke("account_unread", { id }).catch(() => null);
+  // The address book helps tell its important emails (Settings → Notifications).
+  const contacts = (state.contacts || []).map((c) => c.email);
+  const count = await invoke("account_unread", { id, contacts }).catch(() => null);
   if (count === null) delete state.unreadChecked[id];
   else setAccountUnread(id, count);
 }

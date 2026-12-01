@@ -212,9 +212,11 @@ on. On macOS, clicking a notification opens that email, and a Focus mode can
 hold notifications back: add Pigeonhole to the Focus's allowed apps. Settings →
 Notifications can send a test notification.
 
-The Inbox unread counts (sidebar, account badges, Dock) can show all unread
-emails or only the important ones. "Important" is one choice used everywhere:
-the Important filter, notifications and counts. It means people you wrote to,
+The Inbox unread count can show all unread emails or only the important ones,
+chosen for each account: only important for a mailbox full of newsletters, all
+of them for another. It is the number in the sidebar, the account's badge in the
+top bar (also while you are in another account) and the Dock. "Important" is the
+same everywhere: the Important filter, notifications and counts. It means people you wrote to,
 your contacts and optionally your colleagues, and optionally only emails with
 you in To, not just in Cc (aliases of an account can be added).
 
