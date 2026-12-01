@@ -3,7 +3,7 @@
 // ---------- All Mail ----------
 
 async function loadAllMail() {
-  // What is already known first (in memory, else on this Mac), then the server's list.
+  // What is already known first (in memory, else on this computer), then the server's list.
   if (state.cards[ALL_KEY]?.length) renderCards(ALL_KEY);
   const local = await invoke("cached_all_mail").catch(() => []);
   const localCards = local.map((x) => ({ ...x.card, __folder: x.folder }));
@@ -846,7 +846,7 @@ async function runSearch() {
     return searchWholeServer();
   }
   const args = { query, inBody: !!view.inBody, folders };
-  // Results found on this Mac come first (instant, also offline); the server
+  // Results found on this computer come first (instant, also offline); the server
   // results are merged in as they arrive and win for the same email.
   let entries = [];
   const merge = (found) => {
@@ -869,7 +869,7 @@ async function runSearch() {
   if (!alive()) return;
   merge(local);
   if (local.length) show();
-  const onMac = local.length ? `${local.length} on this Mac · ` : "";
+  const onMac = local.length ? `${local.length} on this computer · ` : "";
   try {
     setStatus(onMac + (view.inBody ? "Searching the main folders, in the text too (slow)…" : "Searching the main folders…"));
     merge(await invoke("search_emails", { ...args, scope: "main" }));
@@ -886,7 +886,7 @@ async function runSearch() {
     view.searchDone = true;
     show();
     if (entries.length) {
-      setStatus(summary(entries) + " · server not reachable: results from this Mac");
+      setStatus(summary(entries) + " · server not reachable: results from this computer");
     } else {
       setStatus("Search failed");
       toast("Search failed: " + e);

@@ -14,3 +14,4 @@ pub mod smtp;
 pub mod snooze;
 pub mod store;
 pub mod tasks;
+pub mod updates;

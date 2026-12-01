@@ -422,6 +422,16 @@ function customThemeVars({ color, mode, tint }) {
 }
 let customThemeNames = [];
 
+/// The window's title bar in the theme's light or dark (on Windows it stayed
+/// white over a dark theme). The system theme leaves it to the system.
+function matchTitleBar() {
+  const scheme = getComputedStyle(document.documentElement).colorScheme.trim();
+  const theme = scheme === "dark" ? "dark" : scheme === "light" ? "light" : null;
+  try {
+    window.__TAURI__?.window?.getCurrentWindow?.().setTheme(theme)?.catch?.(() => {});
+  } catch (_) {}
+}
+
 /// Theme ("system", "light", "dark") and interface size (percent).
 /// Theme, size and preview lines: { theme, zoom, preview_board, preview_list }.
 function applyAppearance(a) {
@@ -443,6 +453,7 @@ function applyAppearance(a) {
   root.dataset.previewList = String(a.preview_list ?? 1);
   root.dataset.compactActions = String(a.compact_actions ?? true);
   root.dataset.mailSurface = a.mail_surface || "light";
+  matchTitleBar();
   local.set("appearance", JSON.stringify(a));
   // Each account's own look, ready for the next switch to it.
   if (state?.accountId) local.set("appearance:" + state.accountId, JSON.stringify(a));
@@ -516,13 +527,13 @@ function isOfflineError(e) {
 
 state.queued = 0;
 let offlineTimer = null;
-/// No connection: keep working on the copy on this Mac and try again regularly.
+/// No connection: keep working on the copy on this computer and try again regularly.
 function goOffline() {
   if (!state.offline) {
     state.offline = true;
-    toast("No connection to the server: showing the emails on this Mac. Changes are sent when it is back.", "info");
+    toast("No connection to the server: showing the emails on this computer. Changes are sent when it is back.", "info");
   }
-  setSyncStatus("Offline · emails on this Mac");
+  setSyncStatus("Offline · emails on this computer");
   invoke("queue_count").then((n) => {
     state.queued = n;
     setSyncStatus();
@@ -1000,7 +1011,7 @@ async function showCacheStats() {
 }
 
 $("clear-cache").addEventListener("click", async () => {
-  const choice = await ask("Clear the copy of your emails on this Mac? Nothing changes on the server; emails are downloaded again as you use the app. Changes still waiting for the connection are lost.", [
+  const choice = await ask("Clear the copy of your emails on this computer? Nothing changes on the server; emails are downloaded again as you use the app. Changes still waiting for the connection are lost.", [
     { label: "Cancel", value: null },
     { label: "Clear", value: "yes", kind: "danger" },
   ]);
@@ -1010,7 +1021,7 @@ $("clear-cache").addEventListener("click", async () => {
     state.queued = 0;
     setSyncStatus();
     showCacheStats();
-    toast("The copy on this Mac was cleared", "info");
+    toast("The copy on this computer was cleared", "info");
   } catch (e) {
     toast("Could not clear it: " + e);
   }

@@ -188,7 +188,9 @@ function renderColumns() {
     column.dataset.folder = col.folder;
 
     const head = el("header", "column-head");
-    head.append(el("h2", "", col.name), el("span", "count muted", ""), el("span", "unread", ""), el("span", "folder muted", state.view?.multi ? "" : col.folder));
+    const title = el("h2", "", col.name);
+    title.title = col.name === col.folder ? col.name : `${col.name} · ${col.folder}`;
+    head.append(title, el("span", "count muted", ""), el("span", "unread", ""), el("span", "folder muted", state.view?.multi ? "" : col.folder));
     const color = folderColor(col.folder);
     if (color) column.style.setProperty("--folder-color", color);
     if (!state.view?.search) {
@@ -1708,7 +1710,7 @@ let notifyDeniedSaid = false;
 function notificationsOff() {
   if (notifyDeniedSaid) return;
   notifyDeniedSaid = true;
-  toast("Notifications are off for Pigeonhole: turn them on in System Settings → Notifications.", "error", {
+  toast("Notifications are off for Pigeonhole: turn them on in System Settings → Notifications.", "info-notice", {
     label: "Open settings",
     run: () => invoke("open_notification_settings"),
   });
