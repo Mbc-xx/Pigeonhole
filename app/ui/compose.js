@@ -1211,7 +1211,7 @@ async function sendPending(pending) {
     }
     rememberKnownSenders();
     if (result.warning) toast(result.warning);
-    else toast(`Email sent (copy saved to ${result.saved_to})`, "info");
+    else toast(`Email sent (copy saved to ${folderLabel(result.saved_to)})`, "info");
     refreshSentForWaiting(true);
     if (result.saved_to) showSentCopy(result.saved_to, pending.reply);
   } catch (e) {
