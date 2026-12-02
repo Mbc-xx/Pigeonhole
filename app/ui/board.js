@@ -125,7 +125,7 @@ async function openBoard({ fromCache = false, retry = false } = {}) {
       if (settings.use_system_contacts) loadContacts();
       if (settings.notify !== "off") prepareNotifications();
     } catch (_) {}
-    setSyncStatus(info.can_idle ? "Live updates on (IDLE)" : "Refreshing every 60 seconds");
+    setSyncStatus(info.can_idle ? "Up to date · new emails arrive on their own" : "Refreshing every 60 seconds");
     clearTimeout(offlineTimer);
     if (state.offline) {
       state.offline = false;
@@ -175,6 +175,7 @@ function visibleColumns() {
 
 function renderColumns() {
   detachReader();
+  paintFilterBar();
   const board = $("board");
   board.replaceChildren();
   // Folder view: compact list, a resize handle and the reading pane.
@@ -191,7 +192,7 @@ function renderColumns() {
     const head = el("header", "column-head");
     const title = el("h2", "", col.name);
     title.title = col.name === col.folder ? col.name : `${col.name} · ${col.folder}`;
-    head.append(title, el("span", "count muted", ""), el("span", "unread", ""), el("span", "folder muted", state.view?.multi ? "" : col.folder));
+    head.append(title, el("span", "unread", ""), el("span", "folder muted", state.view?.multi ? "" : folderChip(col)));
     const color = folderColor(col.folder);
     if (color) column.style.setProperty("--folder-color", color);
     if (!state.view?.search) {
@@ -508,10 +509,64 @@ function scheduleReload(folder) {
 /// Redraws the lists on screen once, at the next frame, however many changes
 /// asked for it in the meantime (at start several arrive within moments).
 let renderFrame = 0;
+/// The folder under a column's title, only when it says something the title
+/// does not: its own name, never the path ("Todo", not "INBOX.Todo").
+function folderChip(col) {
+  const name = folderLabel(col.folder);
+  return name.toLowerCase() === String(col.name).toLowerCase() ? "" : name;
+}
+
+/// A column's unread number is the server's, as in the sidebar and on the
+/// badge: the emails loaded may be only the newest of the folder.
+function paintColumnUnread(folder, column = columnEl(folder)) {
+  if (!column) return;
+  const loaded = (state.cards[folder] || []).filter((c) => !c.seen).length;
+  const f = state.folders.find((x) => x.name === folder);
+  const server = !state.view?.multi && f && f.kind !== "sent" && typeof f.unseen === "number";
+  let n = loaded;
+  let what = "unread";
+  if (server && f.kind === "inbox") {
+    n = inboxUnread();
+    if (state.countImportant) what = "important unread";
+  } else if (server) {
+    n = Math.max(f.unseen, loaded);
+  }
+  column.querySelector(".unread").textContent = n ? `${n} ${what}` : "";
+  const markRead = column.querySelector(".head-btn.icon-btn");
+  if (markRead) markRead.hidden = !loaded && !(server && f.unseen);
+}
+
+/// Why a column shows nothing although it has emails: the filters on.
+function emptyBecause() {
+  const kinds = [state.onlyImportant && "important", state.onlyUnread && "unread"].filter(Boolean).join(" ");
+  if (state.filter) return `No ${kinds ? kinds + " " : ""}emails match “${$("search").value.trim()}”`;
+  return `No ${kinds} emails here`;
+}
+
+/// Turns off Important only and Unread only.
+function showAllEmails() {
+  state.onlyImportant = false;
+  state.onlyUnread = false;
+  $("only-important").setAttribute("aria-pressed", false);
+  $("only-unread").setAttribute("aria-pressed", false);
+  local.set("onlyImportant", "");
+  renderSoon();
+}
+
+/// Above the board while Important only or Unread only hides emails.
+function paintFilterBar() {
+  const bar = $("filter-bar");
+  const kinds = [state.onlyImportant && "important", state.onlyUnread && "unread"].filter(Boolean);
+  bar.hidden = !kinds.length || !!state.view;
+  if (bar.hidden) return;
+  $("filter-bar-text").textContent = `Showing only ${kinds.join(" ")} emails`;
+}
+
 function renderSoon() {
   if (renderFrame) return;
   renderFrame = requestAnimationFrame(() => {
     renderFrame = 0;
+    paintFilterBar();
     for (const c of visibleColumns()) renderCards(c.folder);
   });
 }
@@ -532,11 +587,7 @@ function renderCards(folder) {
     if (state.fresh.has(folder)) setTimeout(sweepDone);
   }
   forgetGone(folder, all);
-  const unread = all.filter((c) => !c.seen).length;
-  column.querySelector(".count").textContent = all.length;
-  column.querySelector(".unread").textContent = unread ? `${unread} unread` : "";
-  const markRead = column.querySelector(".head-btn.icon-btn");
-  if (markRead) markRead.hidden = !unread;
+  paintColumnUnread(folder, column);
   // Unread only / Important only are board filters: search results show everything found.
   const searching = !!state.view?.search;
   const list = all.filter(
@@ -584,8 +635,8 @@ function renderCards(folder) {
       appendServerSearch(container);
       return;
     }
-    const filtered = all.length && (state.onlyUnread || state.onlyImportant || state.filter);
-    container.append(el("div", "empty muted", filtered ? "No loaded email matches" : "No emails"));
+    // The bar above the board says which filter is on and turns it off.
+    container.append(el("div", "empty muted", all.length ? emptyBecause() : "No emails"));
     const text = $("search").value.trim();
     if (text) {
       const go = el("button", "search-all", `Search all folders for “${text}”`);
@@ -598,7 +649,7 @@ function renderCards(folder) {
   const limit = state.limits[folder] || state.defaultLimit;
   const loadMore = () => {
     if (MULTI_KEYS.includes(folder) || all.length < limit) return null;
-    const b = el("button", "load-more", `Load ${state.defaultLimit} more`);
+    const b = el("button", "load-more", `Show ${state.defaultLimit} older`);
     b.addEventListener("click", () => {
       b.disabled = true;
       b.textContent = "Loading…";
@@ -1086,10 +1137,11 @@ function renderCard(folder, card, group = null, { child = false } = {}) {
   };
   const kind = folderKind(folder);
   const what = group ? "conversation" : "email";
-  if (kind !== "archive") action("archive-btn", "archive", `Archive ${what}`, () => fileMany(members, "archive"));
-  if (kind !== "trash") action("trash-btn", "trash", `Delete ${what} (move to trash)`, () => fileMany(members, "trash"));
+  // Pin, archive, then delete a little apart: the one hard to regret is not next to the click.
   const pinned = members.some((m) => m.card.flagged);
   action("pin-btn", "pin", pinned ? "Unpin" : "Pin (keep at the top of the column)", () => pinMany(members, !pinned, c));
+  if (kind !== "archive") action("archive-btn", "archive", `Archive ${what}`, () => fileMany(members, "archive"));
+  if (kind !== "trash") action("trash-btn", "trash", `Delete ${what} (move to trash)`, () => fileMany(members, "trash"));
   if (state.view) {
     // Compact row for the folder view.
     const main = el("div", "row-main");
@@ -1589,6 +1641,8 @@ document.addEventListener("keydown", (ev) => {
 $("rule-allow").addEventListener("click", () => setSenderRule("allow"));
 $("rule-block").addEventListener("click", () => setSenderRule("block"));
 
+$("filter-bar-all").addEventListener("click", showAllEmails);
+
 $("only-unread").addEventListener("click", (ev) => {
   state.onlyUnread = !state.onlyUnread;
   ev.currentTarget.setAttribute("aria-pressed", state.onlyUnread);
@@ -1672,6 +1726,7 @@ function moveUnseen(from, to) {
 
 function paintFolderCounts() {
   renderFolders();
+  for (const c of visibleColumns()) paintColumnUnread(c.folder);
   updateBadge();
   setAccountUnread(state.accountId, inboxUnread());
 }

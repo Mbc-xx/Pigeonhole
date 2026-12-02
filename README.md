@@ -179,7 +179,8 @@ variables come from there.
   done in order when the server is back.
 - **Live updates**: the Inbox is followed live (IDLE), the other columns are
   checked every minute. A light in the top bar shows the connection.
-- **Undo** after archiving, deleting, moving or marking as spam. Optionally,
+- **Undo** after archiving, deleting, moving or marking as spam, also with ⌘Z
+  (Ctrl+Z) for a minute. Optionally,
   acting on the open email opens the next one instead of the list.
 
 ### Keyboard
