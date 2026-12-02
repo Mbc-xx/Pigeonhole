@@ -96,7 +96,7 @@ function renderFolders() {
     const ic = icon(FOLDER_ICONS[f.kind] || "folder");
     const color = folderColor(f.name);
     if (color) ic.style.color = color;
-    item.append(ic, el("span", "label", f.label));
+    item.append(ic, el("span", "label", shownLabel(f)));
     const unseen = f.kind === "inbox" ? inboxUnread() : f.kind === "sent" ? 0 : f.unseen;
     if (unseen) item.append(el("span", "badge", String(unseen)));
     if (!f.selectable) {
@@ -149,6 +149,7 @@ Z  snooze (put aside until later)
 
 Anywhere
 N  new email
+⌘Z  undo the last move, archive or delete (for a minute)
 ⌘F  search · ⌘B  sidebar
 ?  this list`;
 
@@ -768,8 +769,13 @@ state.filter = null; // the search box as a filter of the loaded cards
 let searchSeq = 0; // ignores results of searches that were replaced by a newer one
 
 function folderLabel(folder) {
-  return state.folders.find((f) => f.name === folder)?.label || folder.replace(/^INBOX[./]/, "");
+  const f = state.folders.find((x) => x.name === folder);
+  if (f) return shownLabel(f);
+  return /^inbox$/i.test(folder) ? "Inbox" : folder.replace(/^INBOX[./]/, "");
 }
+
+/// A folder's name as the interface says it: "Inbox", not the server's "INBOX".
+const shownLabel = (f) => (f.kind === "inbox" && /^inbox$/i.test(f.label || f.name) ? "Inbox" : f.label);
 
 function searchOptions() {
   const box = el("div", "search-opts");
@@ -1000,7 +1006,7 @@ document.addEventListener("keydown", (ev) => {
 });
 
 function openFolder(f) {
-  state.view = { folder: f.name, label: f.label, kind: f.kind };
+  state.view = { folder: f.name, label: shownLabel(f), kind: f.kind };
   renderColumns();
   renderFolders();
   loadColumn(f.name);

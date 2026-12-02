@@ -252,6 +252,16 @@ button.primary:hover { background: var(--accent); filter: brightness(1.08); }
 .spacer { flex: 1; }
 
 /* Board */
+.board-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* Important only / Unread only on: said above the board, with the way back. */
+.filter-bar {
+  display: flex; align-items: center; gap: 10px; margin: 10px 16px 0; padding: 6px 12px;
+  border-radius: var(--r-m); font-size: 13px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+.filter-bar[hidden] { display: none; }
+.filter-bar .link-btn { margin-left: auto; }
 .board {
   flex: 1;
   display: flex;
@@ -282,7 +292,6 @@ button.primary:hover { background: var(--accent); filter: brightness(1.08); }
 .column-head h2 { margin: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 2.5em; }
 /* In a narrow column the folder's name goes first, then the unread count, the title last. */
 .column-head .unread { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.column-head .count { font-size: 12px; }
 .column-head .folder { margin-left: auto; flex: 0 1000 auto; font-size: 11px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cards {
   flex: 1;
@@ -313,7 +322,7 @@ button.primary:hover { background: var(--accent); filter: brightness(1.08); }
 .card.dragging { opacity: 0.4; }
 .card.busy { opacity: 0.6; pointer-events: none; }
 .card.pinned { background: var(--pinned-bg); border-color: var(--pin); }
-.card .from-line { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); padding-right: 70px; }
+.card .from-line { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); padding-right: 92px; }
 .card .from { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .date { flex-shrink: 0; }
 .card .subject { margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -421,26 +430,30 @@ span.draft-tag { cursor: default; }
 .card-btn {
   border: none;
   background: transparent;
-  padding: 3px;
-  border-radius: 5px;
+  padding: 6px;
+  border-radius: 6px;
   color: var(--muted);
-  opacity: 0.55;
+  opacity: 0.8;
 }
+.card-btn.trash-btn { margin-left: 6px; }
 .card-btn .icon { width: 15px; height: 15px; }
 .card-btn:hover { opacity: 1; color: var(--text); background: var(--panel); }
 .card-btn.trash-btn:hover { color: var(--error); }
 .card.pinned .pin-btn { opacity: 1; color: var(--pin); }
 .card.pinned .pin-btn .icon { fill: currentColor; }
 .card .from-line .clip { width: 13px; height: 13px; color: var(--muted); align-self: center; }
-/* Narrow columns: archive/delete only on hover, over the date. */
+/* Narrow columns: the actions show on hover at the bottom, over the end of the
+   preview, so the date stays readable; a pinned card keeps its pin up top. */
 @container (max-width: 300px) {
   .card .from-line { padding-right: 0; }
-  .card.pinned .from-line { padding-right: 22px; }
+  .card.pinned .from-line { padding-right: 30px; }
+  .card .card-actions { top: auto; bottom: 3px; }
+  .card.pinned:not(:hover):not(:focus-within) .card-actions { top: 1px; bottom: auto; }
   .card .archive-btn, .card .trash-btn, .card:not(.pinned) .pin-btn { display: none; }
   .card:hover .card-btn { display: inline-block; }
   .card:focus-within .card-btn { display: inline-block; }
-  .card:hover .card-actions { box-shadow: -10px 0 8px -4px var(--card); }
-  .card.pinned:hover .card-actions { box-shadow: -10px 0 8px -4px var(--pinned-bg); }
+  .card:hover .card-actions { box-shadow: -12px 0 8px -4px var(--card); }
+  .card.pinned:hover .card-actions { box-shadow: -12px 0 8px -4px var(--pinned-bg); }
 }
 
 /* Reader */
@@ -563,6 +576,7 @@ body:has(#composer.minimized:not([hidden])) .reader-dock { right: 352px; max-wid
 #reader-seen-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .importance-chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; font-size: 12px; color: var(--muted); }
 .importance-chip b { font-weight: normal; }
+.importance-chip:hover { color: var(--text); }
 /* In a narrow reading pane the chip keeps its icon only (its menu says the rest). */
 .message-card { container-type: inline-size; }
 @container (max-width: 760px) { .importance-chip b { display: none; } }
@@ -613,6 +627,8 @@ body:has(#composer.minimized:not([hidden])) .reader-dock { right: 352px; max-wid
 .small { font-size: 12px; }
 .toggle { display: flex; align-items: center; gap: 6px; font-weight: normal; cursor: pointer; }
 button.danger { color: var(--error); }
+/* The red stays readable on hover: the border shows it, not a darker fill. */
+button.danger:hover { background: var(--card); border-color: var(--error); }
 button:disabled { opacity: 0.6; cursor: default; }
 .column-head .unread { font-size: 12px; color: var(--accent-ink); font-weight: 600; }
 /* Unread: a dot in the theme color, with bold sender and subject. */
@@ -1188,7 +1204,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 .compose-rich blockquote { border-left: 3px solid #ccc; margin: 0 0 0 4px; padding-left: 10px; color: #555; }
 .invite {
   display: flex; align-items: center; gap: 12px; margin: 0 12px 10px; padding: 10px 12px;
-  border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
   flex-wrap: wrap;
 }
 .invite-icon .icon { width: 26px; height: 26px; color: var(--accent); }

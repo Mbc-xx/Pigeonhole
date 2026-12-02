@@ -100,7 +100,7 @@
       <div class="spacer"></div>
       <div class="search-box">
         <svg class="icon"><use href="#i-search"/></svg>
-        <input id="search" type="search" placeholder="Search · from: to: subject: after: before: date: · Enter = all folders" title="Words filter the lists as you type; Enter searches every folder.&#10;from:anna  to:tom  subject:invoice  from:&quot;Rachel Green&quot;&#10;after:2026-10-01  before:31/10/2026  date:2026-10 (a day, a month or a year; both ends included)" autocomplete="off" spellcheck="false" aria-label="Search emails">
+        <input id="search" type="search" placeholder="Search mail · Enter searches every folder" title="Words filter the lists as you type; Enter searches every folder.&#10;from:anna  to:tom  subject:invoice  from:&quot;Rachel Green&quot;&#10;after:2026-10-01  before:31/10/2026  date:2026-10 (a day, a month or a year; both ends included)" autocomplete="off" spellcheck="false" aria-label="Search emails">
       </div>
       <button id="refresh" class="icon-btn" title="Refresh all columns and reset their widths"><svg class="icon"><use href="#i-refresh"/></svg></button>
       <button id="open-security" class="icon-btn bell-btn" title="Security of the app's components"><svg class="icon"><use href="#i-bell"/></svg><span id="security-count" class="bell-count"></span></button>
@@ -126,7 +126,10 @@
           <nav id="task-list"></nav>
         </div>
       </aside>
-      <main id="board" class="board"></main>
+      <div class="board-wrap">
+        <div id="filter-bar" class="filter-bar" hidden><span id="filter-bar-text"></span><button type="button" id="filter-bar-all" class="link-btn">Show all</button></div>
+        <main id="board" class="board"></main>
+      </div>
     </div>
   </section>
 

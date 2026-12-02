@@ -94,10 +94,13 @@ function toast(message, kind = "error", action = null, seconds = null) {
     if (action.primary) b.className = "toast-primary";
     b.addEventListener("click", () => {
       el.hidden = true;
+      if (lastUndo?.run === action.run) lastUndo = null;
       action.run();
     });
     el.append(b);
   }
+  // ⌘Z (Ctrl+Z) undoes the last action that offered Undo, even once the message is gone.
+  if (action?.label === "Undo") lastUndo = { run: action.run, at: Date.now() };
   // Closing only takes the message away: what it announces carries on.
   const close = document.createElement("button");
   close.className = "toast-close";
@@ -115,6 +118,24 @@ function toast(message, kind = "error", action = null, seconds = null) {
   const ms = seconds ? seconds * 1000 : action ? (state.undoSeconds || 8) * 1000 : kind === "info" ? 2500 : 7000;
   toastTimer = setTimeout(() => (el.hidden = true), ms);
 }
+
+/// The last action that can be undone with ⌘Z / Ctrl+Z, for a minute.
+let lastUndo = null;
+const UNDO_KEY_MS = 60 * 1000;
+
+document.addEventListener("keydown", (ev) => {
+  if (!(ev.metaKey || ev.ctrlKey) || ev.shiftKey || ev.altKey || ev.key.toLowerCase() !== "z") return;
+  // Writing keeps the usual undo of the text.
+  if (ev.target.closest?.("input, textarea, select, [contenteditable='true']")) return;
+  if ($("board-screen").hidden || !$("settings").hidden || !$("dialog").hidden) return;
+  if (!$("composer").hidden && !composerMinimized()) return;
+  ev.preventDefault();
+  const undo = lastUndo;
+  lastUndo = null;
+  if (!undo || Date.now() - undo.at > UNDO_KEY_MS) return toast("Nothing to undo", "info");
+  $("toast").hidden = true;
+  undo.run();
+});
 
 function el_text(text) {
   const span = document.createElement("span");
