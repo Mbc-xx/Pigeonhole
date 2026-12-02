@@ -321,7 +321,8 @@ button.primary:hover { background: var(--accent); filter: brightness(1.08); }
 .card:hover { box-shadow: var(--shadow-lift); transform: translateY(-1px); }
 .card.dragging { opacity: 0.4; }
 .card.busy { opacity: 0.6; pointer-events: none; }
-.card.pinned { background: var(--pinned-bg); border-color: var(--pin); }
+/* A softer amber line: a thin, bright, curved line shows its pixels. */
+.card.pinned { background: var(--pinned-bg); border-color: color-mix(in srgb, var(--pin) 60%, transparent); }
 .card .from-line { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); padding-right: 92px; }
 .card .from { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .date { flex-shrink: 0; }
@@ -522,7 +523,7 @@ body:has(#composer.minimized:not([hidden])) .reader-dock { right: 352px; max-wid
   color: var(--muted);
 }
 .conv-btn:hover { color: var(--text); border-color: var(--accent); }
-.conv-btn.active { color: var(--pin); border-color: var(--pin); }
+.conv-btn.active { color: var(--pin); border-color: color-mix(in srgb, var(--pin) 55%, transparent); background: color-mix(in srgb, var(--pin) 12%, var(--card)); }
 .conv-btn .icon { width: 16px; height: 16px; }
 .conv-btn[disabled] { opacity: 0.4; }
 .conv-menu {
@@ -700,7 +701,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 }
 .reader-actions span { font-size: 12px; }
 .reader-actions .action-gap { width: 6px; }
-.reader-actions button.active { color: var(--pin); border-color: var(--pin); }
+.reader-actions button.active { color: var(--pin); border-color: color-mix(in srgb, var(--pin) 55%, transparent); background: color-mix(in srgb, var(--pin) 12%, var(--card)); }
 /* Compact: icons only, the name is in the tooltip. */
 :root[data-compact-actions="true"] .reader-actions { gap: 4px; }
 :root[data-compact-actions="true"] .reader-actions button { padding: 5px 7px; }
