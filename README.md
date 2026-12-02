@@ -11,17 +11,22 @@ It works with any mailbox that speaks IMAP, and signs in to iCloud, Gmail and
 Microsoft 365 / Outlook.com without typing servers. Written in Rust with
 [Tauri](https://tauri.app); open source under the MIT license.
 
-![The board: Inbox, Todo, Waiting and Done columns, with late to-dos and replies counted in the top bar](docs/screenshot-board.png)
+[![Watch a 90-second tour of Pigeonhole: the board, reading, search and writing](docs/video-tour.jpg)](docs/pigeonhole-tour.mp4)
+
+<sub>The tour: moving emails between columns, undo, Waiting and Todo, filters,
+reading and quick reply, search, writing, accounts, updates and themes.</sub>
+
+![The board: Inbox, Todo, Waiting and Done columns, with replies counted in the top bar](docs/screenshot-board.png)
 
 ![A conversation open, with the quick reply under the email](docs/screenshot-reader.png)
 
-![A folder as a list with the reading pane, and the Tasks tab in the sidebar](docs/screenshot-folder.png)
+![A folder as a list, with a conversation unfolded and the reading pane](docs/screenshot-folder.png)
 
-![Writing in the rich editor, with recipients as chips and saved replies](docs/screenshot-compose.png)
+![Writing an email, with recipients as chips](docs/screenshot-compose.png)
 
 ![Search across every folder, each result tagged with its folder](docs/screenshot-search.png)
 
-<sub>Screenshots taken with fictional demo data.</sub>
+<sub>Video and screenshots made with fictional demo data.</sub>
 
 ## Download
 
