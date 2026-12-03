@@ -96,14 +96,14 @@ test("Settings → Appearance saves the quick actions ticked, in their order", a
   await wait(50);
   assert.deepEqual(app.get(`[...document.querySelectorAll("#card-action-sample-buttons .card-btn")].map((b) => b.classList[1])`), ["trash-btn", "archive-btn", "pin-btn"]);
   // Take Delete off, add Reply.
-  await app.run(`[...document.querySelectorAll("#card-action-on .chip")].find((c) => c.textContent === "Delete").click()`);
-  await app.run(`[...document.querySelectorAll("#card-action-off .chip")].find((c) => c.textContent === "Reply").click()`);
-  assert.deepEqual(app.get(`[...document.querySelectorAll("#card-action-on .chip")].map((c) => c.textContent)`), ["Archive", "Reply", "Pin"]);
+  await app.run(`[...document.querySelectorAll("#card-action-on .qa-chip")].find((c) => c.textContent === "Delete").click()`);
+  await app.run(`[...document.querySelectorAll("#card-action-off .qa-chip")].find((c) => c.textContent === "Reply").click()`);
+  assert.deepEqual(app.get(`[...document.querySelectorAll("#card-action-on .qa-chip")].map((c) => c.textContent)`), ["Archive", "Reply", "Pin"]);
   // Two more fill the four: the rest can no longer be added.
-  for (const name of ["Spam", "Forward"]) await app.run(`[...document.querySelectorAll("#card-action-off .chip")].find((c) => c.textContent === ${JSON.stringify(name)}).click()`);
-  assert.equal(app.get(`[...document.querySelectorAll("#card-action-off .chip")].every((c) => c.disabled)`), true);
-  await app.run(`[...document.querySelectorAll("#card-action-on .chip")].find((c) => c.textContent === "Spam").click()`);
-  await app.run(`[...document.querySelectorAll("#card-action-on .chip")].find((c) => c.textContent === "Forward").click()`);
+  for (const name of ["Spam", "Forward"]) await app.run(`[...document.querySelectorAll("#card-action-off .qa-chip")].find((c) => c.textContent === ${JSON.stringify(name)}).click()`);
+  assert.equal(app.get(`[...document.querySelectorAll("#card-action-off .qa-chip")].every((c) => c.disabled)`), true);
+  await app.run(`[...document.querySelectorAll("#card-action-on .qa-chip")].find((c) => c.textContent === "Spam").click()`);
+  await app.run(`[...document.querySelectorAll("#card-action-on .qa-chip")].find((c) => c.textContent === "Forward").click()`);
   assert.deepEqual(app.get(`[...document.querySelectorAll("#card-action-sample-buttons .card-btn")].map((b) => b.classList[1])`), ["archive-btn", "reply-btn", "pin-btn"]);
   await app.run(`$("settings-form").requestSubmit()`);
   await wait(100);

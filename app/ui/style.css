@@ -1132,22 +1132,22 @@ body.resizing { cursor: col-resize; user-select: none; }
 .folder-pref.hidden-folder .fp-label { opacity: 0.45; }
 .folder-pref .fp-grip { color: var(--muted); display: flex; }
 .card-action-chooser { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 14px; align-items: start; }
-.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip-row + .chip-row { margin-top: 8px; padding-top: 8px; border-top: var(--hairline) solid var(--edge); }
-.chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: var(--hairline) solid var(--edge); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; position: relative; }
-.chip .icon { width: 14px; height: 14px; flex-shrink: 0; }
-.chip:hover { color: var(--text); background: var(--panel); }
-.chip.on { color: var(--text); background: var(--panel); cursor: grab; }
-.chip.on .chip-x { width: 11px; height: 11px; opacity: 0.5; margin-left: 1px; }
-.chip.on:hover .chip-x { opacity: 1; }
-.chip .chip-plus { width: 11px; height: 11px; opacity: 0.6; }
-.chip.fixed { cursor: default; color: var(--muted); border-style: dashed; }
-.chip.fixed:hover { background: transparent; }
-.chip:disabled { opacity: 0.4; cursor: default; }
-.chip:disabled:hover { color: var(--muted); background: transparent; }
-.chip.dragging { opacity: 0.4; }
-.chip.drop-before { box-shadow: -4px 0 0 -2px var(--accent); }
-.chip.drop-after { box-shadow: 4px 0 0 -2px var(--accent); }
+.qa-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.qa-row + .qa-row { margin-top: 8px; padding-top: 8px; border-top: var(--hairline) solid var(--edge); }
+.qa-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: var(--hairline) solid var(--edge); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; position: relative; }
+.qa-chip .icon { width: 14px; height: 14px; flex-shrink: 0; }
+.qa-chip:hover { color: var(--text); background: var(--panel); }
+.qa-chip.on { color: var(--text); background: var(--panel); cursor: grab; }
+.qa-chip.on .qa-x { width: 11px; height: 11px; opacity: 0.5; margin-left: 1px; }
+.qa-chip.on:hover .qa-x { opacity: 1; }
+.qa-chip .qa-plus { width: 11px; height: 11px; opacity: 0.6; }
+.qa-chip.fixed { cursor: default; color: var(--muted); border-style: dashed; }
+.qa-chip.fixed:hover { background: transparent; }
+.qa-chip:disabled { opacity: 0.4; cursor: default; }
+.qa-chip:disabled:hover { color: var(--muted); background: transparent; }
+.qa-chip.dragging { opacity: 0.4; }
+.qa-chip.drop-before { box-shadow: -4px 0 0 -2px var(--accent); }
+.qa-chip.drop-after { box-shadow: 4px 0 0 -2px var(--accent); }
 .sample-card { position: relative; background: var(--card); border: var(--hairline) solid var(--edge); box-shadow: var(--shadow-card); border-radius: var(--r-m); padding: 9px 11px; pointer-events: none; }
 .sample-card .from-line { display: flex; gap: 6px; font-size: 12px; color: var(--muted); padding-right: calc(var(--actions, 3) * 22px + 10px); }
 .sample-card .from { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
