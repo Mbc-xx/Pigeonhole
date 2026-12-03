@@ -79,6 +79,7 @@ function applySettingsState(settings) {
   state.displayName = settings.display_name || "";
   state.defaultBcc = settings.default_bcc;
   state.compactCopies = !!settings.compact_copies;
+  state.cardActions = settings.card_actions ?? ["trash", "archive"];
   state.loadRemoteImages = settings.load_remote_images;
   state.allow = settings.important_allow;
   state.block = settings.important_block;
@@ -1136,22 +1137,39 @@ function renderCard(folder, card, group = null, { child = false } = {}) {
   const actions = el("div", "card-actions");
   const action = (cls, iconName, title, run) => {
     const b = el("button", "card-btn " + cls);
+    b.type = "button";
     b.append(icon(iconName));
     b.title = title;
     b.draggable = false;
     b.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      run();
+      run(ev);
     });
     actions.append(b);
   };
   const kind = folderKind(folder);
   const what = group ? "conversation" : "email";
-  // Pin, archive, then delete a little apart: the one hard to regret is not next to the click.
   const pinned = members.some((m) => m.card.flagged);
-  action("pin-btn", "pin", pinned ? "Unpin" : "Pin (keep at the top of the column)", () => pinMany(members, !pinned, c));
-  if (kind !== "archive") action("archive-btn", "archive", `Archive ${what}`, () => fileMany(members, "archive"));
-  if (kind !== "trash") action("trash-btn", "trash", `Delete ${what} (move to trash)`, () => fileMany(members, "trash"));
+  const pin = () => action("pin-btn", "pin", pinned ? "Unpin" : "Pin (keep at the top of the column)", () => pinMany(members, !pinned, c));
+  if (state.view) {
+    // Folder view: pin, archive, then delete.
+    pin();
+    if (kind !== "archive") action("archive-btn", "archive", `Archive ${what}`, () => fileMany(members, "archive"));
+    if (kind !== "trash") action("trash-btn", "trash", `Delete ${what} (move to trash)`, () => fileMany(members, "trash"));
+  } else {
+    // Board: the actions chosen in Settings → Appearance, then the pin, last on
+    // the right, so it never moves when the others show.
+    const menuAt = (start) => (ev) => {
+      const r = ev.currentTarget.getBoundingClientRect();
+      openCardMenu(c, r.right, r.bottom + 4, start);
+    };
+    for (const name of state.cardActions.slice(0, MAX_CARD_ACTIONS)) {
+      const a = cardAction(name, { kind, what, members, folder, card, menuAt });
+      if (a) action(cardActionClass(name), a.icon, a.title, a.run);
+    }
+    pin();
+  }
+  c.style.setProperty("--actions", actions.children.length);
   if (state.view) {
     // Compact row for the folder view.
     const main = el("div", "row-main");
@@ -1240,6 +1258,57 @@ function renderCard(folder, card, group = null, { child = false } = {}) {
   return c;
 }
 
+// ---------- quick actions on cards ----------
+
+/// Every quick action a card of the board can carry (Settings → Appearance), in
+/// the order offered; the pin is always there, last on the right.
+const CARD_ACTIONS = [
+  ["trash", "trash", "Delete"],
+  ["archive", "archive", "Archive"],
+  ["spam", "junk", "Spam"],
+  ["reply", "reply", "Reply"],
+  ["reply-all", "reply-all", "Reply all"],
+  ["forward", "forward", "Forward"],
+  ["snooze", "calendar", "Snooze…"],
+  ["link", "link", "Link to a task…"],
+  ["move", "folder", "Move to…"],
+  ["step", "step", "Next step…"],
+];
+
+/// Most quick actions a card carries besides the pin, so they fit a narrow card.
+const MAX_CARD_ACTIONS = 4;
+
+/// The button class of a quick action ("link-btn" is taken by text links).
+const cardActionClass = (name) => (name === "link" ? "task-btn" : name + "-btn");
+
+/// What one quick action does on a card, or null where it means nothing (Archive in the archive).
+function cardAction(name, { kind, what, members, folder, card, menuAt }) {
+  switch (name) {
+    case "trash":
+      return kind === "trash" ? null : { icon: "trash", title: `Delete ${what} (move to trash)`, run: () => fileMany(members, "trash") };
+    case "archive":
+      return kind === "archive" ? null : { icon: "archive", title: `Archive ${what}`, run: () => fileMany(members, "archive") };
+    case "spam":
+      return kind === "junk"
+        ? { icon: "inbox", title: "Not spam", run: () => moveMany(members, "INBOX") }
+        : { icon: "junk", title: "Spam", run: () => fileMany(members, "junk") };
+    case "reply":
+    case "reply-all":
+    case "forward":
+      if (kind === "drafts") return null;
+      return { icon: name, title: { reply: "Reply", "reply-all": "Reply all", forward: "Forward" }[name], run: () => openReader(folder, card, { then: name }) };
+    case "snooze":
+      return { icon: "calendar", title: "Snooze…", run: menuAt("snooze") };
+    case "link":
+      return { icon: "link", title: "Link to a task…", run: menuAt("link") };
+    case "move":
+      return { icon: "folder", title: "Move to…", run: menuAt("move") };
+    case "step":
+      return { icon: "step", title: "Next step…", run: menuAt("step") };
+  }
+  return null;
+}
+
 // ---------- right-click menu on cards ----------
 
 // One listener for every card: the menu is built only when it opens.
@@ -1252,7 +1321,7 @@ document.addEventListener("contextmenu", (ev) => {
 
 /// The actions of a card (an email or a conversation), or of every selected
 /// card when it is part of a multiple selection.
-function openCardMenu(c, x, y) {
+function openCardMenu(c, x, y, start = null) {
   const { folder, card, members } = c.menuInfo;
   const inSelection = members.every((m) => state.selection.has(selKey(m.folder, m.card)));
   if (state.selection.size && !inSelection) clearSelection();
@@ -1355,7 +1424,11 @@ function openCardMenu(c, x, y) {
     fillTaskPicker(menu, head, targets(), run(() => {}));
   };
 
-  popMenuAt(x, y, fill).classList.add("card-menu");
+  // A quick action on the card opens its part of the menu straight away.
+  if (start === "step") return editStep(c, targets(), { x, y });
+  const back = (menu) => [menuButton("back", "Back", () => fill(menu)), el("div", "menu-sep")];
+  const first = { move: fillFolders, link: fillTasks, snooze: (menu) => fillSnoozeMenu(menu, targets(), back(menu)) }[start] || fill;
+  popMenuAt(x, y, first, !!start).classList.add("card-menu");
 }
 
 function setupDropTarget(column) {
