@@ -399,7 +399,7 @@ function renderCardActionPrefs() {
   off.replaceChildren();
   const chosen = cardActionsDraft.filter((a) => a.on);
   const chip = (a, label, iconName) => {
-    const b = el("button", "chip");
+    const b = el("button", "qa-chip");
     b.type = "button";
     b.append(icon(iconName), el("span", "", label));
     return b;
@@ -409,7 +409,7 @@ function renderCardActionPrefs() {
     const b = chip(a, label, iconName);
     b.classList.add("on");
     b.title = `Take ${label.replace("…", "")} off the cards`;
-    b.append(icon("close", "chip-x"));
+    b.append(icon("close", "qa-x"));
     b.addEventListener("click", () => {
       a.on = false;
       renderCardActionPrefs();
@@ -420,7 +420,7 @@ function renderCardActionPrefs() {
     }, on, "x");
     on.append(b);
   });
-  const pin = el("span", "chip fixed");
+  const pin = el("span", "qa-chip fixed");
   pin.title = "The pin is always there, last on the right";
   pin.append(icon("pin"), el("span", "", "Pin"));
   on.append(pin);
@@ -430,7 +430,7 @@ function renderCardActionPrefs() {
     const b = chip(a, label, iconName);
     b.disabled = full;
     b.title = full ? `Up to ${MAX_CARD_ACTIONS}: take one off to add ${label.replace("…", "")}` : `Add ${label.replace("…", "")} to the cards`;
-    b.prepend(icon("plus", "chip-plus"));
+    b.prepend(icon("plus", "qa-plus"));
     b.addEventListener("click", () => {
       a.on = true;
       cardActionsDraft = [...cardActionsDraft.filter((x) => x.on && x !== a), a, ...cardActionsDraft.filter((x) => !x.on)];
