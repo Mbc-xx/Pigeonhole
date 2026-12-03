@@ -533,8 +533,20 @@ function paintColumnUnread(folder, column = columnEl(folder)) {
   }
   column.querySelector(".unread").textContent = n ? `${n} ${what}` : "";
   const markRead = column.querySelector(".head-btn.icon-btn");
-  if (markRead) markRead.hidden = !loaded && !(server && f.unseen);
+  if (!markRead) return;
+  // With a filter on, the button reads only the emails it shows.
+  if (hidingFilters()) {
+    markRead.hidden = !(state.cards[folder] || []).some((c) => !c.seen && shownByFilters(c));
+    markRead.title = "Mark the emails shown as read";
+  } else {
+    markRead.hidden = !loaded && !(server && f.unseen);
+    markRead.title = "Mark all as read";
+  }
 }
+
+/// Whether an email passes Important only, Unread only and the words typed.
+const shownByFilters = (c) => (!state.onlyUnread || !c.seen) && (!state.onlyImportant || importance(c).important) && matchesFilter(c);
+const hidingFilters = () => !!(state.onlyImportant || state.filter);
 
 /// Why a column shows nothing although it has emails: the filters on.
 function emptyBecause() {
@@ -590,9 +602,7 @@ function renderCards(folder) {
   paintColumnUnread(folder, column);
   // Unread only / Important only are board filters: search results show everything found.
   const searching = !!state.view?.search;
-  const list = all.filter(
-    (c) => searching || ((!state.onlyUnread || !c.seen) && (!state.onlyImportant || importance(c).important) && matchesFilter(c)),
-  );
+  const list = all.filter((c) => searching || shownByFilters(c));
   // Conversations, worked out once for the late count and the cards.
   let groups = null;
   const groupsOf = (cards) => (cards === list || cards.length === list.length ? (groups ??= groupByThread(list, folder)) : groupByThread(cards, folder));

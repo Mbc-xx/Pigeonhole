@@ -222,8 +222,12 @@ async function markMany(members, seen) {
   }
 }
 
+/// With Important only or words typed, only the emails the column shows: the
+/// hidden ones stay unread.
 function markAllRead(folder) {
-  const members = (state.cards[folder] || []).filter((c) => !c.seen).map((card) => ({ folder: card.__folder || folder, card }));
+  const members = (state.cards[folder] || [])
+    .filter((c) => !c.seen && (state.view?.search || shownByFilters(c)))
+    .map((card) => ({ folder: card.__folder || folder, card }));
   if (members.length) markMany(members, true);
 }
 
