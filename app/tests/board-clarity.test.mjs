@@ -63,3 +63,18 @@ test("⌘Z or Ctrl+Z undoes the last action that offered Undo, not while writing
   assert.equal(app.get(`window.undone`), 1, "once only");
   assert.match(app.get(`$("toast").textContent`), /Nothing to undo/);
 });
+
+test("with Important only on, Mark as read reads only the emails shown", async () => {
+  const app = await openApp({
+    data: { INBOX: [card(1), card(2, { from: "Shop News", from_address: "news@shop.example", automated: true })] },
+  });
+  await app.run(`$("only-important").click()`);
+  await wait(50);
+  const button = `columnEl("INBOX").querySelector(".head-btn.icon-btn")`;
+  assert.equal(app.get(`${button}.title`), "Mark the emails shown as read");
+  await app.run(`${button}.click()`);
+  await wait(50);
+  assert.deepEqual(app.get(`state.cards.INBOX.map((c) => [c.uid, c.seen])`), [[1, true], [2, false]], "the newsletter hidden by the filter stays unread");
+  assert.deepEqual(app.data.INBOX.map((c) => c.seen), [true, false]);
+  assert.equal(app.get(`${button}.hidden`), true, "nothing left to read among the emails shown");
+});
