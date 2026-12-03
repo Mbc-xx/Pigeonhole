@@ -78,3 +78,34 @@ test("with Important only on, Mark as read reads only the emails shown", async (
   assert.deepEqual(app.data.INBOX.map((c) => c.seen), [true, false]);
   assert.equal(app.get(`${button}.hidden`), true, "nothing left to read among the emails shown");
 });
+
+test("the board's cards carry the quick actions chosen in Settings, in order, the pin last", async () => {
+  const buttons = (app) => app.get(`[...columnEl("INBOX").querySelectorAll(".card .card-actions .card-btn")].map((b) => b.classList[1])`);
+  const plain = await openApp({ data: { INBOX: [card(1)] } });
+  assert.deepEqual(buttons(plain), ["trash-btn", "archive-btn", "pin-btn"]);
+  const own = await openApp({ data: { INBOX: [card(1)] }, settings: { card_actions: ["reply", "link", "trash", "archive", "forward"] } });
+  assert.deepEqual(buttons(own), ["reply-btn", "task-btn", "trash-btn", "archive-btn", "pin-btn"], "at most four, then the pin");
+  assert.equal(own.get(`columnEl("INBOX").querySelector(".card .task-btn").matches(".link-btn")`), false, "not styled as a text link");
+  const pinOnly = await openApp({ data: { INBOX: [card(1)] }, settings: { card_actions: [] } });
+  assert.deepEqual(buttons(pinOnly), ["pin-btn"]);
+});
+
+test("Settings → Appearance saves the quick actions ticked, in their order", async () => {
+  const app = await openApp({ data: { INBOX: [card(1)] } });
+  await app.run(`openSettings()`);
+  await wait(50);
+  assert.deepEqual(app.get(`[...document.querySelectorAll("#card-action-sample-buttons .card-btn")].map((b) => b.classList[1])`), ["trash-btn", "archive-btn", "pin-btn"]);
+  // Take Delete off, add Reply.
+  await app.run(`[...document.querySelectorAll("#card-action-on .chip")].find((c) => c.textContent === "Delete").click()`);
+  await app.run(`[...document.querySelectorAll("#card-action-off .chip")].find((c) => c.textContent === "Reply").click()`);
+  assert.deepEqual(app.get(`[...document.querySelectorAll("#card-action-on .chip")].map((c) => c.textContent)`), ["Archive", "Reply", "Pin"]);
+  // Two more fill the four: the rest can no longer be added.
+  for (const name of ["Spam", "Forward"]) await app.run(`[...document.querySelectorAll("#card-action-off .chip")].find((c) => c.textContent === ${JSON.stringify(name)}).click()`);
+  assert.equal(app.get(`[...document.querySelectorAll("#card-action-off .chip")].every((c) => c.disabled)`), true);
+  await app.run(`[...document.querySelectorAll("#card-action-on .chip")].find((c) => c.textContent === "Spam").click()`);
+  await app.run(`[...document.querySelectorAll("#card-action-on .chip")].find((c) => c.textContent === "Forward").click()`);
+  assert.deepEqual(app.get(`[...document.querySelectorAll("#card-action-sample-buttons .card-btn")].map((b) => b.classList[1])`), ["archive-btn", "reply-btn", "pin-btn"]);
+  await app.run(`$("settings-form").requestSubmit()`);
+  await wait(100);
+  assert.deepEqual(app.get(`state.cardActions`), ["archive", "reply"]);
+});

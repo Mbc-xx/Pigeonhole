@@ -1385,6 +1385,7 @@ async fn save_settings(settings: SettingsView, state: State<'_, AppState>) -> Cm
                 text: t.text.trim_end().to_string(),
             })
             .collect(),
+        card_actions: kanbanmail_core::settings::normalize_card_actions(&s.card_actions),
         zoom: s.zoom.clamp(80, 150),
         undo_seconds: s.undo_seconds.min(60),
         undo_send_seconds: s.undo_send_seconds.min(60),

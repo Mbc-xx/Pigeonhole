@@ -37,6 +37,9 @@ async function openSettings(lookOf = null) {
     $("set-preview-board").value = String(s.preview_board ?? 2);
     $("set-preview-list").value = String(s.preview_list ?? 1);
     $("set-compact").checked = s.compact_actions ?? true;
+    const chosen = (s.card_actions ?? ["trash", "archive"]).slice(0, MAX_CARD_ACTIONS);
+    cardActionsDraft = [...chosen.map((name) => ({ name, on: true })), ...CARD_ACTIONS.filter(([n]) => !chosen.includes(n)).map(([name]) => ({ name, on: false }))].filter((a) => CARD_ACTIONS.some(([n]) => n === a.name));
+    renderCardActionPrefs();
     $("set-mail-surface").value = s.mail_surface || "light";
     $("set-theme-per-account").checked = !!s.theme_per_account;
     // Only meaningful with more than one account.
@@ -176,6 +179,7 @@ $("settings-form").addEventListener("submit", async (ev) => {
         signature_html: mainSignature.signature_html,
         default_bcc: $("set-bcc").value,
         compact_copies: $("set-compact-copies").checked,
+        card_actions: cardActionsDraft.filter((a) => a.on).map((a) => a.name),
         use_system_contacts: $("set-contacts").checked,
         load_remote_images: $("set-remote").checked,
         important_allow: $("set-allow").value.split(/[\n,;]+/),
@@ -340,7 +344,11 @@ function folderSelect(value, onChange) {
 }
 
 /// A row that can be dragged to reorder `list` (re-rendered by `rerender`).
-function makeSortable(row, list, i, rerender, box) {
+function makeSortable(row, list, i, rerender, box, axis = "y") {
+  const after = (ev) => {
+    const r = row.getBoundingClientRect();
+    return axis === "x" ? ev.clientX > r.left + r.width / 2 : ev.clientY > r.top + r.height / 2;
+  };
   row.draggable = true;
   row.addEventListener("dragstart", (ev) => {
     if (ev.target.closest("input, select")) return ev.preventDefault();
@@ -356,15 +364,13 @@ function makeSortable(row, list, i, rerender, box) {
   row.addEventListener("dragover", (ev) => {
     if (sortFrom?.list !== list) return;
     ev.preventDefault();
-    const r = row.getBoundingClientRect();
     for (const x of box.children) x.classList.remove("drop-before", "drop-after");
-    row.classList.add(ev.clientY > r.top + r.height / 2 ? "drop-after" : "drop-before");
+    row.classList.add(after(ev) ? "drop-after" : "drop-before");
   });
   row.addEventListener("drop", (ev) => {
     if (sortFrom?.list !== list) return;
     ev.preventDefault();
-    const r = row.getBoundingClientRect();
-    let to = ev.clientY > r.top + r.height / 2 ? i + 1 : i;
+    let to = after(ev) ? i + 1 : i;
     const [moved] = list.splice(sortFrom.i, 1);
     if (sortFrom.i < to) to--;
     list.splice(to, 0, moved);
@@ -381,6 +387,72 @@ function removeButton(onClick) {
   b.append(icon("close"));
   b.addEventListener("click", onClick);
   return b;
+}
+
+// Settings → Appearance: which quick actions the board's cards carry, in order.
+let cardActionsDraft = [];
+
+function renderCardActionPrefs() {
+  const on = $("card-action-on");
+  const off = $("card-action-off");
+  on.replaceChildren();
+  off.replaceChildren();
+  const chosen = cardActionsDraft.filter((a) => a.on);
+  const chip = (a, label, iconName) => {
+    const b = el("button", "chip");
+    b.type = "button";
+    b.append(icon(iconName), el("span", "", label));
+    return b;
+  };
+  chosen.forEach((a, i) => {
+    const [, iconName, label] = CARD_ACTIONS.find(([n]) => n === a.name);
+    const b = chip(a, label, iconName);
+    b.classList.add("on");
+    b.title = `Take ${label.replace("…", "")} off the cards`;
+    b.append(icon("close", "chip-x"));
+    b.addEventListener("click", () => {
+      a.on = false;
+      renderCardActionPrefs();
+    });
+    makeSortable(b, chosen, i, () => {
+      cardActionsDraft = [...chosen, ...cardActionsDraft.filter((x) => !x.on)];
+      renderCardActionPrefs();
+    }, on, "x");
+    on.append(b);
+  });
+  const pin = el("span", "chip fixed");
+  pin.title = "The pin is always there, last on the right";
+  pin.append(icon("pin"), el("span", "", "Pin"));
+  on.append(pin);
+  const full = chosen.length >= MAX_CARD_ACTIONS;
+  for (const a of cardActionsDraft.filter((x) => !x.on)) {
+    const [, iconName, label] = CARD_ACTIONS.find(([n]) => n === a.name);
+    const b = chip(a, label, iconName);
+    b.disabled = full;
+    b.title = full ? `Up to ${MAX_CARD_ACTIONS}: take one off to add ${label.replace("…", "")}` : `Add ${label.replace("…", "")} to the cards`;
+    b.prepend(icon("plus", "chip-plus"));
+    b.addEventListener("click", () => {
+      a.on = true;
+      cardActionsDraft = [...cardActionsDraft.filter((x) => x.on && x !== a), a, ...cardActionsDraft.filter((x) => !x.on)];
+      renderCardActionPrefs();
+    });
+    off.append(b);
+  }
+  renderCardActionSample();
+}
+
+function renderCardActionSample() {
+  const box = $("card-action-sample-buttons");
+  box.replaceChildren();
+  for (const a of cardActionsDraft.filter((x) => x.on)) {
+    const b = el("span", `card-btn ${cardActionClass(a.name)}`);
+    b.append(icon(CARD_ACTIONS.find(([n]) => n === a.name)[1]));
+    box.append(b);
+  }
+  const pin = el("span", "card-btn pin-btn");
+  pin.append(icon("pin"));
+  box.append(pin);
+  $("card-action-sample").style.setProperty("--actions", box.children.length);
 }
 
 function renderColumnPrefs() {

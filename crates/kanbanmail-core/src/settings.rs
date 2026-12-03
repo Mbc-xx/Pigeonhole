@@ -112,6 +112,11 @@ pub struct Settings {
     /// The actions of an open email as icons only (the name in the tooltip).
     #[serde(default = "default_true")]
     pub compact_actions: bool,
+    /// The quick actions on each card of the board, in order ("trash",
+    /// "archive", "spam", "reply", "reply-all", "forward", "snooze", "link",
+    /// "move", "step"); the pin is always there, last on the right.
+    #[serde(default = "default_card_actions")]
+    pub card_actions: Vec<String>,
     /// New emails show Cc and Bcc only when they hold someone (a "Cc Bcc" button shows them).
     #[serde(default)]
     pub compact_copies: bool,
@@ -284,6 +289,38 @@ pub struct FolderPref {
     pub color: String,
 }
 
+/// The quick actions a card can carry, besides the pin.
+pub const CARD_ACTIONS: [&str; 10] = [
+    "trash",
+    "archive",
+    "spam",
+    "reply",
+    "reply-all",
+    "forward",
+    "snooze",
+    "link",
+    "move",
+    "step",
+];
+
+/// Most quick actions a card carries besides the pin, so they fit a narrow card.
+pub const MAX_CARD_ACTIONS: usize = 4;
+
+/// The chosen card actions, known ones only, each once, in the order given, at most four.
+pub fn normalize_card_actions(actions: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in actions {
+        if out.len() < MAX_CARD_ACTIONS && CARD_ACTIONS.contains(&a.as_str()) && !out.contains(a) {
+            out.push(a.clone());
+        }
+    }
+    out
+}
+
+fn default_card_actions() -> Vec<String> {
+    vec!["trash".into(), "archive".into()]
+}
+
 fn default_true() -> bool {
     true
 }
@@ -339,6 +376,7 @@ impl Default for Settings {
             cache_max_mb: default_cache_mb(),
             prefetch: true,
             compact_actions: true,
+            card_actions: default_card_actions(),
             compact_copies: false,
             mail_surface: default_mail_surface(),
             theme_per_account: false,
@@ -458,6 +496,7 @@ impl Settings {
             cache_max_mb: from.cache_max_mb,
             prefetch: from.prefetch,
             compact_actions: from.compact_actions,
+            card_actions: from.card_actions.clone(),
             compact_copies: from.compact_copies,
             mail_surface: if from.theme_per_account {
                 self.mail_surface.clone()
@@ -617,5 +656,24 @@ mod tests {
         // Saved and read back with the other settings.
         let text = toml::to_string_pretty(&settings).unwrap();
         assert_eq!(toml::from_str::<Settings>(&text).unwrap().senders.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod card_action_tests {
+    use super::*;
+
+    #[test]
+    fn card_actions_keep_known_ones_once_in_order() {
+        let given: Vec<String> = ["reply", "pin", "trash", "reply", "nonsense", "archive"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(normalize_card_actions(&given), ["reply", "trash", "archive"]);
+        let many: Vec<String> = CARD_ACTIONS.iter().map(|s| s.to_string()).collect();
+        assert_eq!(normalize_card_actions(&many), ["trash", "archive", "spam", "reply"]);
+        assert_eq!(Settings::default().card_actions, ["trash", "archive"]);
+        let old: Settings = toml::from_str("email = \"a@example.com\"").unwrap_or_default();
+        assert_eq!(old.card_actions, ["trash", "archive"]);
     }
 }
