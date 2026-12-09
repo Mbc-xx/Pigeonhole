@@ -280,12 +280,53 @@ function renderToday() {
     return b;
   };
   const chips = [];
-  if (t.late) chips.push(chip("late", `${t.late} late`, `In the to-do column for ${state.todoDays} days or more`, () => goToColumn(todoFolder())));
-  if (t.replied) chips.push(chip("replied", `↩ ${t.replied} replied`, "Answers arrived to emails you are waiting on", () => goToColumn(waitingFolder())));
+  if (t.late) chips.push(chip("late", `${t.late} late`, `In the to-do column for ${state.todoDays} days or more. Click to show only these`, () => showOnly("late")));
+  if (t.replied) chips.push(chip("replied", `↩ ${t.replied} replied`, "Answers arrived to emails you are waiting on. Click to show only these", () => showOnly("replied")));
+  for (const b of chips) if (b.classList.contains(state.attention)) b.setAttribute("aria-pressed", "true");
   if (t.drafts) chips.push(chip("draft", `✎ ${t.drafts} draft${t.drafts === 1 ? "" : "s"}`, "Emails still in Drafts, not sent", () => openFolder(state.folders.find((f) => f.name === draftsFolder()))));
   $("today").replaceChildren(...chips);
   $("today").hidden = !chips.length;
 }
+
+// Clicking Late or Replied shows only those cards on the board; the search box
+// says so, and its × (or Esc, or Backspace in an empty box) shows everything again.
+state.attention = null; // null | "late" | "replied"
+const ATTENTION_LABELS = { late: "Late", replied: "↩ Replied" };
+
+/// Shows only the late (or replied) cards; the same choice again turns it off.
+function showOnly(kind) {
+  if (state.attention === kind) return clearAttention();
+  state.attention = kind;
+  if (state.view) showBoard();
+  renderToday();
+  paintSearchToken();
+  renderSoon();
+  goToColumn(kind === "late" ? todoFolder() : waitingFolder());
+}
+
+function clearAttention() {
+  if (!state.attention) return;
+  state.attention = null;
+  renderToday();
+  paintSearchToken();
+  renderSoon();
+}
+
+/// The filter on, as a tag at the start of the search box.
+function paintSearchToken() {
+  const token = $("search-token");
+  const kind = !state.view && state.attention;
+  token.hidden = !kind;
+  token.className = "search-token " + (kind || "");
+  $("search-token-text").textContent = kind ? ATTENTION_LABELS[kind] : "";
+  const input = $("search");
+  input.style.paddingLeft = kind ? `${token.offsetWidth + 36}px` : "";
+  input.placeholder = kind ? "Search among these" : "Search mail · Enter searches every folder";
+}
+$("search-token").addEventListener("click", () => {
+  clearAttention();
+  $("search").focus();
+});
 
 /// Shows a board column and makes it blink for a moment.
 function goToColumn(folder) {
@@ -981,13 +1022,16 @@ $("search").addEventListener("input", () => {
 let filterTimer;
 
 $("search").addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter") {
+  if (ev.key === "Backspace" && !$("search").value && state.attention) {
+    clearAttention();
+  } else if (ev.key === "Enter") {
     clearTimeout(allMailSearch);
     const text = $("search").value.trim();
     if (text) startSearch(text);
   } else if (ev.key === "Escape") {
     ev.stopPropagation();
     clearTimeout(allMailSearch);
+    if (!$("search").value && state.attention) clearAttention();
     $("search").value = "";
     state.filter = null;
     if (state.view?.search) inAllMail() ? openAllMail() : showBoard();
