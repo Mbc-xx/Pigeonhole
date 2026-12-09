@@ -109,3 +109,27 @@ test("Settings → Appearance saves the quick actions ticked, in their order", a
   await wait(100);
   assert.deepEqual(app.get(`state.cardActions`), ["archive", "reply"]);
 });
+
+test("clicking Late shows only the late cards; the search box says so and its × shows all again", async () => {
+  const old = Math.floor(Date.now() / 1000) - 10 * 86400;
+  const app = await openApp({
+    data: { INBOX: [card(1)], "INBOX.Todo": [card(2, { date: old, subject: "Old request" }), card(3, { subject: "New request" })] },
+  });
+  const subjects = (folder) => app.get(`[...columnEl(${JSON.stringify(folder)}).querySelectorAll(".card")].map((c) => c.querySelector(".subject")?.textContent ?? c.textContent)`);
+  await app.until(() => app.get(`!!$("today").querySelector(".today-chip.late")`), "the Late chip");
+  await app.run(`$("today").querySelector(".today-chip.late").click()`);
+  await wait(50);
+  assert.equal(app.get(`state.attention`), "late");
+  assert.equal(subjects("INBOX.Todo").length, 1);
+  assert.match(subjects("INBOX.Todo")[0], /Old request/);
+  assert.deepEqual(subjects("INBOX"), [], "the other columns show nothing");
+  assert.equal(app.get(`$("search-token").hidden`), false);
+  assert.match(app.get(`$("search-token").textContent`), /Late/);
+  assert.equal(app.get(`$("today").querySelector(".today-chip.late").getAttribute("aria-pressed")`), "true");
+  await app.run(`$("search-token").click()`);
+  await wait(50);
+  assert.equal(app.get(`state.attention`), null);
+  assert.equal(app.get(`$("search-token").hidden`), true);
+  assert.equal(subjects("INBOX.Todo").length, 2);
+  assert.equal(subjects("INBOX").length, 1);
+});

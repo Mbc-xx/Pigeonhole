@@ -412,7 +412,8 @@ span.draft-tag { cursor: default; }
 .space-bar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--muted, #8a8f98) 25%, transparent); overflow: hidden; margin: 2px 0 8px; max-width: 360px; }
 .space-bar > span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; }
 .space-bar.full > span { background: #dc2626; }
-.late-count { font-size: 11px; font-weight: 600; color: var(--pin); margin-left: 6px; }
+.late-count { font: inherit; font-size: 11px; font-weight: 600; color: var(--pin); margin-left: 6px; padding: 0; background: none; border: 0; cursor: pointer; }
+.late-count:hover { text-decoration: underline; }
 .late-count[hidden] { display: none; }
 .wait-tag.late { background: color-mix(in srgb, var(--pin) 18%, transparent); color: var(--pin); }
 :root[data-theme="dark"] .wait-tag.replied, :root[data-theme="ocean"] .wait-tag.replied, :root[data-theme="forest"] .wait-tag.replied, :root[data-theme="midnight"] .wait-tag.replied { color: #4ade80; }
@@ -1081,6 +1082,16 @@ body.resizing { cursor: col-resize; user-select: none; }
   padding: 5px 10px 5px 30px;
 }
 .search-box input:focus { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--card); }
+/* Late / Replied only: a tag at the start of the search box, × shows everything again. */
+.search-token { position: absolute; left: 28px; z-index: 1; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 1px 6px 1px 8px; border-radius: 11px; border: 0; cursor: pointer; white-space: nowrap; }
+.search-token[hidden] { display: none; }
+.search-token.late { background: color-mix(in srgb, var(--pin) 18%, transparent); color: var(--pin); }
+.search-token.replied { background: color-mix(in srgb, #1f9d55 18%, transparent); color: #1b8a4a; }
+.search-token-x { font-size: 14px; line-height: 1; opacity: .7; }
+.search-token:hover .search-token-x { opacity: 1; }
+:root[data-theme="dark"] .search-token.replied, :root[data-theme="ocean"] .search-token.replied, :root[data-theme="forest"] .search-token.replied, :root[data-theme="midnight"] .search-token.replied, :root[data-custom-mode="dark"] .search-token.replied { color: #4ade80; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .search-token.replied { color: #4ade80; } }
+.today-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px currentColor; }
 .search-all { align-self: center; margin-top: 4px; font-size: 12px; }
 .row-folder { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .search-opts { display: flex; align-items: center; gap: 10px; padding: 0 12px 6px; font-size: 12px; }

@@ -95,7 +95,7 @@ $("reader-step-btn").addEventListener("click", (ev) => {
 const keepsOrder = (folder) => !state.view && !!folder && folder === todoFolder();
 
 /// Dragging inside the column changes the order only when it shows everything.
-const filtersOn = () => !!(state.onlyUnread || state.onlyImportant || state.filter || $("search").value.trim());
+const filtersOn = () => !!(state.onlyUnread || state.onlyImportant || state.filter || $("search").value.trim() || attentionOn());
 
 /// Puts units (cards or conversations) in the order chosen by hand: pinned
 /// first as ever, then those not placed yet (newest first), then the placed

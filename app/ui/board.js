@@ -546,11 +546,30 @@ function paintColumnUnread(folder, column = columnEl(folder)) {
 }
 
 /// Whether an email passes Important only, Unread only and the words typed.
-const shownByFilters = (c) => (!state.onlyUnread || !c.seen) && (!state.onlyImportant || importance(c).important) && matchesFilter(c);
-const hidingFilters = () => !!(state.onlyImportant || state.filter);
+const shownByFilters = (c) => (!state.onlyUnread || !c.seen) && (!state.onlyImportant || importance(c).important) && matchesFilter(c) && matchesAttention(c);
+const hidingFilters = () => !!(state.onlyImportant || state.filter || attentionOn());
+
+// Late / Replied only: the cards that pass, worked out per column as it is drawn.
+const attentionOn = () => !state.view && !!state.attention;
+let attentionCards = new WeakSet();
+const matchesAttention = (c) => !attentionOn() || attentionCards.has(c);
+
+/// Marks which emails of a column are late (or have an answer), whole conversations when grouped.
+function markAttention(folder, all) {
+  for (const c of all) attentionCards.delete(c);
+  if (!attentionOn()) return;
+  const units = state.groupThreads ? groupByThread(all, folder).map((g) => g.members) : all.map((card) => [{ folder, card }]);
+  const mine = myAddresses();
+  const pick =
+    state.attention === "late"
+      ? state.todoCtx && units.filter((m) => daysInColumn(state.todoCtx, m, mine) >= state.todoDays)
+      : state.waitingCtx && units.filter((m) => waitingAnswer(m).answer);
+  for (const m of (pick || []).flat()) attentionCards.add(m.card);
+}
 
 /// Why a column shows nothing although it has emails: the filters on.
 function emptyBecause() {
+  if (attentionOn() && !state.filter) return state.attention === "late" ? "Nothing late here" : "No answers here";
   const kinds = [state.onlyImportant && "important", state.onlyUnread && "unread"].filter(Boolean).join(" ");
   if (state.filter) return `No ${kinds ? kinds + " " : ""}emails match “${$("search").value.trim()}”`;
   return `No ${kinds} emails here`;
@@ -571,6 +590,7 @@ function paintFilterBar() {
   const bar = $("filter-bar");
   const kinds = [state.onlyImportant && "important", state.onlyUnread && "unread"].filter(Boolean);
   bar.hidden = !kinds.length || !!state.view;
+  paintSearchToken();
   if (bar.hidden) return;
   $("filter-bar-text").textContent = `Showing only ${kinds.join(" ")} emails`;
 }
@@ -600,6 +620,7 @@ function renderCards(folder) {
     if (state.fresh.has(folder)) setTimeout(sweepDone);
   }
   forgetGone(folder, all);
+  markAttention(folder, all);
   paintColumnUnread(folder, column);
   // Unread only / Important only are board filters: search results show everything found.
   const searching = !!state.view?.search;
@@ -613,7 +634,12 @@ function renderCards(folder) {
   const late = units.filter((members) => daysInColumn(state.todoCtx, members, mine) >= state.todoDays).length;
   let lateBadge = column.querySelector(".late-count");
   if (late && !lateBadge) {
-    lateBadge = el("span", "late-count");
+    lateBadge = el("button", "late-count");
+    lateBadge.type = "button";
+    lateBadge.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      showOnly("late");
+    });
     column.querySelector(".unread").after(lateBadge);
   }
   if (!state.view && folder === todoFolder()) {
@@ -630,12 +656,12 @@ function renderCards(folder) {
   if (lateBadge) {
     lateBadge.hidden = !late;
     lateBadge.textContent = `${late} late`;
-    lateBadge.title = `${late} ${state.groupThreads ? "conversation" : "email"}${late === 1 ? "" : "s"} in this column for ${state.todoDays} days or more`;
+    lateBadge.title = `${late} ${state.groupThreads ? "conversation" : "email"}${late === 1 ? "" : "s"} in this column for ${state.todoDays} days or more. Click to show only these`;
   }
   const container = column.querySelector(".cards");
   // Emptying the list sends it back to the top in WebKit: redrawing keeps the place,
   // except when a filter changed and this is a different list.
-  const shown = JSON.stringify([state.onlyUnread, state.onlyImportant, $("search").value]);
+  const shown = JSON.stringify([state.onlyUnread, state.onlyImportant, $("search").value, attentionOn() && state.attention]);
   const scrollTop = container.dataset.shown === shown ? container.scrollTop : 0;
   container.dataset.shown = shown;
   container.replaceChildren();
