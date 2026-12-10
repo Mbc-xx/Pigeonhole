@@ -183,6 +183,7 @@
   const HOUR = 46;
   const ALLDAY_FOLDED = 2; // all-day events per day before the row folds
   const SMALL = 8; // an hour outside working time with nothing in it
+  const FREE_EDGE = 14; // px left free right of the events, to click or drag a busy time
   /// The day's vertical scale: working hours, and any hour with an event, get full
   /// height; the rest of the night is squeezed into a thin band.
   let scale = null;
@@ -591,8 +592,8 @@
         const h = Math.max(18, sc.y(en) - top - 2);
         box.style.top = top + 1 + "px";
         box.style.height = h + "px";
-        box.style.left = `calc(${(p.col / p.cols) * 100}% + 2px)`;
-        box.style.width = `calc(${100 / p.cols}% - 4px)`;
+        box.style.left = `calc((100% - min(${FREE_EDGE}px, 15%)) * ${p.col / p.cols} + 2px)`;
+        box.style.width = `calc((100% - min(${FREE_EDGE}px, 15%)) / ${p.cols} - 4px)`;
         const t = el("div", "t");
         if (e.meet_url) t.append(icon("video"));
         if (e.series) t.append(icon("repeat"));
@@ -619,7 +620,7 @@
         col.append(line);
       }
       col.addEventListener("pointerdown", (ev) => {
-        if (ev.target !== col && !ev.target.classList.contains("off")) return;
+        if (ev.target !== col && !ev.target.matches(".off, .tg-line")) return;
         startCreate(ev, col, d);
       });
       body.append(col);
@@ -1687,8 +1688,8 @@
       const h = Math.max(16, sc.y(en) - top - 2);
       box.style.top = top + 1 + "px";
       box.style.height = h + "px";
-      box.style.left = `calc(${(p.col / p.cols) * 100}% + 2px)`;
-      box.style.width = `calc(${100 / p.cols}% - 4px)`;
+      box.style.left = `calc((100% - min(${FREE_EDGE}px, 15%)) * ${p.col / p.cols} + 2px)`;
+      box.style.width = `calc((100% - min(${FREE_EDGE}px, 15%)) / ${p.cols} - 4px)`;
       const t = el("div", "t");
       if (e.meet_url) t.append(icon("video"));
       if (e.series) t.append(icon("repeat"));
