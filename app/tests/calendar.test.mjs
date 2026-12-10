@@ -102,3 +102,24 @@ test("the calendar beside the email shows my events and the maybes, never the ot
   await wait(20);
   assert.match(app.$("compose-body").value, /I'm free at these times \(.+ time\):\n• .+, 11:00–12:00/);
 });
+
+test("an event at odd minutes, such as 10:00–10:25, can be saved", async () => {
+  const day = nextWorkday();
+  const saved = [];
+  const app = await openApp({ handlers: { ...fakeCalendar(day), calendar_save_event: (args) => (saved.push(args), null) } });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.$("nav-calendar").click();
+  await wait(20);
+  app.$("cal-new").click();
+  await app.until(() => !app.$("cal-editor").hidden, "the editor");
+  app.$("ev-title").value = "Short call";
+  app.$("ev-start").value = "10:00";
+  app.$("ev-end").value = "10:25";
+  for (const id of ["ev-title", "ev-start", "ev-end"]) app.$(id).dispatchEvent(new app.window.Event("input", { bubbles: true }));
+  assert.ok(app.get(`document.getElementById("ev-form").checkValidity()`), "the form accepts 10:25");
+  app.run(`document.getElementById("ev-form").requestSubmit()`);
+  await app.until(() => saved.length, "the event saved");
+  const { start, end } = saved[0].input;
+  assert.match(String(start), /10:00/);
+  assert.match(String(end), /10:25/);
+});

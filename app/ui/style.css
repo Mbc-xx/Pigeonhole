@@ -1455,7 +1455,6 @@ body.resizing { cursor: col-resize; user-select: none; }
 .cal-main { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 16px 16px; background: var(--card); border: var(--hairline) solid var(--edge); border-radius: var(--r-l); overflow: hidden; box-shadow: var(--shadow-card); }
 
 /* ---------- time grid (day and week) ---------- */
-.tg { display: grid; grid-template-columns: 56px 1fr; flex: 1; min-height: 0; }
 .tg-heads { display: grid; grid-template-columns: 56px repeat(var(--days), 1fr); border-bottom: var(--hairline) solid var(--edge); }
 .tg-head { padding: 8px 8px 6px; display: flex; align-items: baseline; gap: 6px; border-left: var(--hairline) solid var(--edge); }
 .tg-head .dow { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }

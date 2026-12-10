@@ -381,8 +381,8 @@
           <button type="button" id="avail-more" class="link-btn">Working hours 9–18 · all calendars count</button>
         </div>
         <div id="avail-settings" class="avail-settings" hidden>
-          <label>From <input id="wh-from" type="time"  step="1800"></label>
-          <label>to <input id="wh-to" type="time"  step="1800"></label>
+          <label>From <input id="wh-from" type="time"  step="60"></label>
+          <label>to <input id="wh-to" type="time"  step="60"></label>
           <div class="avail-len"><span class="muted">A click takes</span>
             <div class="segmented" role="radiogroup" aria-label="Length">
               <button type="button" role="radio" data-len="30">30 min</button>
@@ -638,7 +638,7 @@
           <div id="cal-conns" class="cal-conns"></div>
           <div id="cal-connect-buttons" class="settings-buttons"></div>
           <h3 class="settings-sub">Your working hours</h3>
-          <div class="cal-hours"><label>From <input id="cal-set-from" type="time" step="1800"></label><label>to <input id="cal-set-to" type="time" step="1800"></label></div>
+          <div class="cal-hours"><label>From <input id="cal-set-from" type="time" step="60"></label><label>to <input id="cal-set-to" type="time" step="1800"></label></div>
           <div id="cal-set-days" class="cal-days"></div>
           <p class="muted small">The free times you offer while writing an email fall on these days and hours.</p>
           <label class="toggle"><input id="cal-set-maybe" type="checkbox"> Events where you may be needed (your letter in lowercase) count as busy</label>
@@ -872,9 +872,9 @@
           <svg class="icon"><use href="#i-clock"/></svg>
           <div class="ev-when">
             <input id="ev-date" type="date" aria-label="Date">
-            <input id="ev-start" type="time" step="900" aria-label="Starts">
+            <input id="ev-start" type="time" step="60" aria-label="Starts">
             <span class="muted">–</span>
-            <input id="ev-end" type="time" step="900" aria-label="Ends">
+            <input id="ev-end" type="time" step="60" aria-label="Ends">
             <input id="ev-date-end" type="date" aria-label="Last day" hidden>
             <label class="toggle"><input id="ev-allday" type="checkbox"> All day</label>
           </div>
