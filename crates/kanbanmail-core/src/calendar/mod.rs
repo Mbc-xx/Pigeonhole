@@ -446,18 +446,23 @@ pub struct Change {
     pub shift: Option<(i64, i64)>,
 }
 
-/// Creates an event, or changes one, or its whole series.
+/// Creates an event, or changes one, or its whole series; a new event comes back.
 pub async fn save_event(
     conn: &Connection,
     api: &Api,
     cal: &CalendarInfo,
     change: &Change,
     input: &EventInput,
-) -> Result<()> {
-    match conn.provider {
-        Provider::Microsoft => graph::save_event(api, cal, change, input).await,
-        _ => google::save_event(api, cal, change, input).await,
-    }
+) -> Result<Option<Event>> {
+    let key = conn.key();
+    Ok(match conn.provider {
+        Provider::Microsoft => graph::save_event(api, cal, change, input)
+            .await?
+            .and_then(|v| graph::event_of(&v, &key, &cal.id, &api.email)),
+        _ => google::save_event(api, cal, change, input)
+            .await?
+            .and_then(|v| google::event_of(&v, &key, &cal.id, &api.email)),
+    })
 }
 
 pub async fn delete_event(conn: &Connection, api: &Api, calendar: &str, id: &str) -> Result<()> {

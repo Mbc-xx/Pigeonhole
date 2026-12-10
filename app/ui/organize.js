@@ -388,7 +388,7 @@ function snoozeChoices() {
 function fillSnoozeMenu(menu, members, head) {
   menu.replaceChildren(...head, el("div", "menu-head", "Snooze until"));
   for (const [label, when] of snoozeChoices()) {
-    const b = menuButton("calendar", `${label} · ${formatDate(when.getTime() / 1000, false)}${when.toDateString() === new Date().toDateString() ? "" : " " + when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`, () => {
+    const b = menuButton("snooze", `${label} · ${formatDate(when.getTime() / 1000, false)}${when.toDateString() === new Date().toDateString() ? "" : " " + when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`, () => {
       closeConvMenu();
       snoozeMany(members, Math.floor(when.getTime() / 1000));
     });

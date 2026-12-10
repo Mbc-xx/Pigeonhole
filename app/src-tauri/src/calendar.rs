@@ -273,21 +273,26 @@ fn calendar_info(conn: &str, id: &str) -> CmdResult<CalendarInfo> {
 /// Creates or changes an event. Moving one to another calendar is a new event there
 /// and the old one deleted (two calls).
 #[tauri::command]
-pub async fn calendar_save_event(conn: String, calendar: String, change: Change, input: EventInput) -> CmdResult<()> {
+pub async fn calendar_save_event(
+    conn: String,
+    calendar: String,
+    change: Change,
+    input: EventInput,
+) -> CmdResult<Option<Event>> {
     let settings = calendar::load_settings().map_err(err)?;
     let c = find_conn(&settings, &conn)?;
     let cal = calendar_info(&conn, &calendar)?;
     if cal.read_only {
         return Err(format!("{} is read only", cal.name));
     }
-    with_api(&c, |api| {
+    let saved = with_api(&c, |api| {
         let (c, cal, change, input) = (c.clone(), cal.clone(), change.clone(), input.clone());
         async move { calendar::save_event(&c, &api, &cal, &change, &input).await }
     })
     .await
     .map_err(err)?;
     refresh(&c, &calendar).await.ok();
-    Ok(())
+    Ok(saved)
 }
 
 #[tauri::command]

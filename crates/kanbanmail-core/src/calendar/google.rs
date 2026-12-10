@@ -133,9 +133,13 @@ pub(crate) fn event_of(e: &Value, conn: &str, calendar: &str, me: &str) -> Optio
             .and_then(parse_moment)
             .unwrap_or(ev.start + 3600);
     }
+    // Google's "self" means "this calendar", not "me": on a shared calendar it marks the
+    // calendar itself, so it only counts on my own calendar.
+    let own = calendar == "primary" || calendar.eq_ignore_ascii_case(me);
+    let is_me = |flag: &Value, email: &str| (own && flag.as_bool() == Some(true)) || email.eq_ignore_ascii_case(me);
     for a in e["attendees"].as_array().into_iter().flatten() {
         let email = a["email"].as_str().unwrap_or_default().to_string();
-        let mine = a["self"].as_bool() == Some(true) || email.eq_ignore_ascii_case(me);
+        let mine = is_me(&a["self"], &email);
         let response = match a["responseStatus"].as_str().unwrap_or("") {
             "accepted" => "accepted",
             "declined" => "declined",
@@ -156,7 +160,7 @@ pub(crate) fn event_of(e: &Value, conn: &str, calendar: &str, me: &str) -> Optio
     }
     ev.organizer = e["organizer"]["email"].as_str().unwrap_or_default().to_string();
     ev.organizer_name = e["organizer"]["displayName"].as_str().unwrap_or_default().to_string();
-    ev.i_organize = e["organizer"]["self"].as_bool() == Some(true) || ev.organizer.eq_ignore_ascii_case(me);
+    ev.i_organize = is_me(&e["organizer"]["self"], &ev.organizer);
     let video = e["conferenceData"]["entryPoints"]
         .as_array()
         .into_iter()
@@ -236,7 +240,8 @@ pub(crate) fn body(input: &EventInput, creating: bool, with_times: bool) -> Valu
     b
 }
 
-pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &EventInput) -> Result<()> {
+/// A new event comes back as the service has it (with its meeting link); a change gives `None`.
+pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &EventInput) -> Result<Option<Value>> {
     let (id, series, scope, shift) = (
         change.id.as_deref(),
         change.series.as_deref(),
@@ -256,15 +261,17 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
             if let Some(o) = &input.organizer {
                 b["organizer"] = json!({ "email": o.email, "displayName": o.name });
             }
-            api.call(Method::POST, &format!("{base}/import"), &updates[..1], Some(&b), &[])
+            return api
+                .call(Method::POST, &format!("{base}/import"), &updates[..1], Some(&b), &[])
                 .await
-                .context("the invitation could not be added")?;
-        } else {
-            api.call(Method::POST, &base, &updates, Some(&b), &[])
-                .await
-                .context("the event could not be created")?;
+                .context("the invitation could not be added")
+                .map(Some);
         }
-        return Ok(());
+        return api
+            .call(Method::POST, &base, &updates, Some(&b), &[])
+            .await
+            .context("the event could not be created")
+            .map(Some);
     };
     let (target, with_times) = match (scope, series) {
         (Scope::All, Some(master)) => (master.to_string(), false),
@@ -290,7 +297,7 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
     )
     .await
     .context("the event could not be changed")?;
-    Ok(())
+    Ok(None)
 }
 
 /// A start or end of a series' first event, moved by some seconds on its own clock.
@@ -322,8 +329,10 @@ pub async fn respond(api: &Api, calendar: &str, id: &str, response: &str) -> Res
     let path = format!("/calendars/{}/events/{}", segment(calendar), segment(id));
     let e = api.call(Method::GET, &path, &[], None, &[]).await?;
     let mut people = e["attendees"].as_array().cloned().unwrap_or_default();
+    let own = calendar == "primary" || calendar.eq_ignore_ascii_case(&api.email);
     let Some(me) = people.iter_mut().find(|a| {
-        a["self"].as_bool() == Some(true) || a["email"].as_str().is_some_and(|m| m.eq_ignore_ascii_case(&api.email))
+        (own && a["self"].as_bool() == Some(true))
+            || a["email"].as_str().is_some_and(|m| m.eq_ignore_ascii_case(&api.email))
     }) else {
         bail!("you are not among the guests of this event");
     };
@@ -379,6 +388,20 @@ mod tests {
         assert_eq!(ev.my_response, "");
         assert!(!ev.i_organize);
         assert!(ev.attendees[1].me && ev.attendees[0].organizer);
+    }
+
+    #[test]
+    fn on_a_shared_calendar_self_is_the_calendar_not_me() {
+        let e = json!({
+            "id": "s", "summary": "Board meeting",
+            "start": {"dateTime": "2026-12-10T10:00:00Z"}, "end": {"dateTime": "2026-12-10T11:00:00Z"},
+            "organizer": {"email": "team@group.calendar.google.com", "self": true},
+            "attendees": [{"email": "team@group.calendar.google.com", "self": true}]
+        });
+        let shared = event_of(&e, "c", "team@group.calendar.google.com", "jane@studio.example").unwrap();
+        assert!(!shared.i_organize && !shared.attendees[0].me);
+        let own = event_of(&e, "c", "primary", "jane@studio.example").unwrap();
+        assert!(own.i_organize && own.attendees[0].me);
     }
 
     #[test]

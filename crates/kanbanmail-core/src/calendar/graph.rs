@@ -257,7 +257,8 @@ pub(crate) fn body(input: &EventInput, cal: &CalendarInfo, creating: bool, with_
     b
 }
 
-pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &EventInput) -> Result<()> {
+/// A new event comes back as the service has it (times in UTC); a change gives `None`.
+pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &EventInput) -> Result<Option<Value>> {
     let (id, series, scope, shift) = (
         change.id.as_deref(),
         change.series.as_deref(),
@@ -266,16 +267,17 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
     );
     let Some(id) = id else {
         let b = body(input, cal, true, true);
-        api.call(
-            Method::POST,
-            &format!("/me/calendars/{}/events", segment(&cal.id)),
-            &[],
-            Some(&b),
-            &[],
-        )
-        .await
-        .context("the event could not be created")?;
-        return Ok(());
+        return api
+            .call(
+                Method::POST,
+                &format!("/me/calendars/{}/events", segment(&cal.id)),
+                &[],
+                Some(&b),
+                &[("Prefer", PREFER)],
+            )
+            .await
+            .context("the event could not be created")
+            .map(Some);
     };
     let (target, with_times) = match (scope, series) {
         (Scope::All, Some(master)) => (master.to_string(), false),
@@ -301,7 +303,7 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
     api.call(Method::PATCH, &path, &[], Some(&b), &[])
         .await
         .context("the event could not be changed")?;
-    Ok(())
+    Ok(None)
 }
 
 pub async fn delete_event(api: &Api, id: &str) -> Result<()> {

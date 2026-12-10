@@ -1295,7 +1295,7 @@ const CARD_ACTIONS = [
   ["reply", "reply", "Reply"],
   ["reply-all", "reply-all", "Reply all"],
   ["forward", "forward", "Forward"],
-  ["snooze", "calendar", "Snooze…"],
+  ["snooze", "snooze", "Snooze…"],
   ["link", "link", "Link to a task…"],
   ["move", "folder", "Move to…"],
   ["step", "step", "Next step…"],
@@ -1324,7 +1324,7 @@ function cardAction(name, { kind, what, members, folder, card, menuAt }) {
       if (kind === "drafts") return null;
       return { icon: name, title: { reply: "Reply", "reply-all": "Reply all", forward: "Forward" }[name], run: () => openReader(folder, card, { then: name }) };
     case "snooze":
-      return { icon: "calendar", title: "Snooze…", run: menuAt("snooze") };
+      return { icon: "snooze", title: "Snooze…", run: menuAt("snooze") };
     case "link":
       return { icon: "link", title: "Link to a task…", run: menuAt("link") };
     case "move":
@@ -1409,7 +1409,7 @@ function openCardMenu(c, x, y, start = null) {
       menuButton("folder", "Move to…" + count, () => fillFolders(menu)),
       menuButton("link", "Link to a task…" + count, () => fillTasks(menu)),
       ...(batch ? [] : [menuButton("step", stepOf(list) ? "Change the next step…" : "Next step…", () => editStep(c, targets(), { x, y }))]),
-      menuButton("calendar", "Snooze…" + count, () => fillSnoozeMenu(menu, targets(), [menuButton("back", "Back", () => fill(menu)), el("div", "menu-sep")])),
+      menuButton("snooze", "Snooze…" + count, () => fillSnoozeMenu(menu, targets(), [menuButton("back", "Back", () => fill(menu)), el("div", "menu-sep")])),
     );
     if (!batch && keepsOrder(folder) && !filtersOn()) {
       sep();

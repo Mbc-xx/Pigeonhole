@@ -710,7 +710,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* A steady height: the plain text field does not grow with its text as the
    visual editor does, and a window sized by its content shrank with it. */
 .composer { position: relative; width: min(920px, 100%); height: min(780px, 100%); }
-.compose-fields { display: flex; flex-direction: column; gap: 6px; padding: 4px 16px 10px; }
+.compose-fields { display: flex; flex-direction: column; gap: 6px; padding: 4px 16px 10px; flex-shrink: 0; }
+/* the rows keep their height when the window is short (WebKit squeezed them into each other) */
+.compose-fields > * { flex-shrink: 0; }
 .compose-fields label, .compose-fields .field-row { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; color: var(--muted); }
 .compose-fields .field-row[hidden] { display: none; }
 /* The button sits after the field: its gap is its own margin, so the field lines up with Cc and Bcc. */
@@ -1462,12 +1464,21 @@ body.resizing { cursor: col-resize; user-select: none; }
 .tg-head.weekend .dow, .tg-head.weekend .num { color: var(--muted); }
 .tg-allday { display: grid; grid-template-columns: 56px repeat(var(--days), 1fr); border-bottom: var(--hairline) solid var(--edge); min-height: 26px; }
 .tg-allday .lbl { font-size: 10.5px; color: var(--muted); padding: 6px 6px 0 0; text-align: right; }
+.tg-allday .lbl { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.allday-toggle { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -3px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
+.allday-toggle:hover { background: var(--hover, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); }
+.allday-toggle svg { width: 14px; height: 14px; transform: rotate(90deg); transition: transform .15s ease; }
+.allday-toggle.open svg { transform: rotate(-90deg); }
+.allday-more { align-self: flex-start; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px; cursor: pointer; }
+.allday-more:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .tg-allday .cell { border-left: var(--hairline) solid var(--edge); padding: 3px; display: flex; flex-direction: column; gap: 2px; }
 .tg-scroll { overflow-y: auto; flex: 1; min-height: 0; position: relative; }
 .tg-body { display: grid; grid-template-columns: 56px repeat(var(--days), 1fr); position: relative; }
 .tg-hours { position: relative; }
 .tg-hour { height: var(--hour); font-size: 11px; color: var(--muted); text-align: right; padding-right: 8px; transform: translateY(-7px); font-variant-numeric: tabular-nums; }
-.tg-col { position: relative; border-left: var(--hairline) solid var(--edge); background-image: linear-gradient(to bottom, var(--edge) var(--hairline), transparent var(--hairline)); background-size: 100% var(--hour); cursor: crosshair; }
+.tg-band { position: absolute; left: 0; right: 0; display: grid; place-items: center end; padding-right: 8px; font-size: 10px; color: var(--muted); opacity: .75; font-variant-numeric: tabular-nums; pointer-events: none; }
+.tg-col { position: relative; border-left: var(--hairline) solid var(--edge); cursor: crosshair; }
+.tg-col .tg-line { position: absolute; left: 0; right: 0; height: var(--hairline); background: var(--edge); pointer-events: none; }
 .tg-col.weekend { background-color: color-mix(in srgb, var(--text) 2.5%, transparent); }
 .tg-col .off { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--text) 3.5%, transparent); pointer-events: none; }
 .now-line { position: absolute; left: -4px; right: 0; height: 2px; background: #e5484d; z-index: 3; pointer-events: none; }
@@ -1494,11 +1505,15 @@ body.resizing { cursor: col-resize; user-select: none; }
   background: color-mix(in srgb, var(--cal) 22%, var(--card)); color: color-mix(in srgb, var(--cal) 35%, var(--text)); border: 1px solid color-mix(in srgb, var(--cal) 55%, transparent); }
 
 /* ---------- month ---------- */
-.mg-heads { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: var(--hairline) solid var(--edge); }
+.mg-heads { display: grid; grid-template-columns: repeat(var(--cols, 7), 1fr); border-bottom: var(--hairline) solid var(--edge); }
 .mg-heads div { padding: 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.mg { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 1fr; min-height: 0; }
+.mg { flex: 1; display: grid; grid-template-columns: repeat(var(--cols, 7), 1fr); grid-auto-rows: 1fr; min-height: 0; }
 .mg-day { border-left: var(--hairline) solid var(--edge); border-bottom: var(--hairline) solid var(--edge); padding: 4px; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; cursor: pointer; }
-.mg-day:nth-child(7n+1) { border-left: 0; }
+.mg-day.first { border-left: 0; }
+.mg-month { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 0 4px; }
+.cal-weekends { border: var(--hairline) solid var(--edge); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 7px; cursor: pointer; text-decoration: line-through; }
+.cal-weekends.active { color: var(--text); text-decoration: none; }
+.cal-weekends:hover { background: var(--hover); }
 .mg-day:hover { background: var(--hover); }
 .mg-day .n { font-size: 12px; font-weight: 600; padding: 2px 4px; font-variant-numeric: tabular-nums; align-self: flex-start; border-radius: 10px; }
 .mg-day.out .n { color: var(--muted); font-weight: 400; }
@@ -1585,10 +1600,10 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* ---------- compose with availability ---------- */
 .avail-toggle { gap: 6px; font-size: 13px; padding: 4px 10px; align-self: center; }
 .avail-toggle[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 50%, transparent); font-weight: 600; }
-.composer.with-avail { width: min(1220px, 100%); padding-right: 300px; }
+.composer.with-avail { width: min(1320px, 100%); padding-right: 400px; }
 .composer .avail { position: absolute; top: 0; right: 0; bottom: 0; }
 #composer.minimized .composer.with-avail { padding-right: 0; }
-.avail { width: 300px; border-radius: 0 var(--r-xl) var(--r-xl) 0; flex-shrink: 0; border-left: var(--hairline) solid var(--edge); display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--panel) 45%, var(--card)); animation: avail-in .2s cubic-bezier(.2, .8, .2, 1); }
+.avail { width: 400px; border-radius: 0 var(--r-xl) var(--r-xl) 0; flex-shrink: 0; border-left: var(--hairline) solid var(--edge); display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--panel) 45%, var(--card)); animation: avail-in .2s cubic-bezier(.2, .8, .2, 1); }
 @keyframes avail-in { from { opacity: 0; transform: translateX(16px); } }
 @media (prefers-reduced-motion: reduce) { .avail, .ev-peek { animation: none; } }
 .avail-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 6px 14px; }
@@ -1599,20 +1614,60 @@ body.resizing { cursor: col-resize; user-select: none; }
 .avail-settings input { font: inherit; padding: 2px 4px; border: var(--hairline) solid var(--field-line); border-radius: 6px; background: transparent; color: var(--text); }
 .avail-cals { width: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
 .avail-cals .cal-opt { font-size: 11.5px; padding: 2px 8px; }
-.avail-days { flex: 1; overflow-y: auto; padding: 2px 14px 10px; display: flex; flex-direction: column; gap: 12px; border-top: var(--hairline) solid var(--edge); padding-top: 10px; }
-.ad-name { font-size: 12.5px; font-weight: 600; display: flex; justify-content: space-between; margin-bottom: 5px; }
-.ad-name .muted { font-weight: 400; }
-.ad-bar { position: relative; height: 8px; border-radius: 4px; background: color-mix(in srgb, #1f9d55 22%, transparent); margin-bottom: 7px; overflow: hidden; }
-.ad-bar span { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--text) 30%, transparent); }
-.ad-slots { display: flex; flex-wrap: wrap; gap: 5px; }
-.slot { font-size: 12px; padding: 3px 9px; border-radius: 12px; font-variant-numeric: tabular-nums; background: var(--card); border: var(--hairline) solid var(--field-line); }
-.slot:hover { border-color: var(--accent); }
-.slot[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
-.ad-none { font-size: 12px; color: var(--muted); }
-.avail-foot { padding: 10px 14px 14px; border-top: var(--hairline) solid var(--edge); display: flex; flex-direction: column; gap: 8px; }
-.avail-foot .toggle { font-size: 12.5px; }
-.avail-foot .primary { justify-content: center; }
-.avail-foot .primary:disabled { opacity: .5; cursor: default; filter: none; }
+.avail-head { gap: 2px; }
+.avail-head strong { flex: 1; }
+.avail-len { display: flex; align-items: center; gap: 6px; width: 100%; }
+.avail-len .segmented button { font-size: 11.5px; padding: 2px 8px; }
+.avail-foot { padding: 8px 14px 12px; border-top: var(--hairline) solid var(--edge); display: flex; flex-direction: column; gap: 6px; }
+.avail-foot .toggle { font-size: 12px; flex: 1.2; }
+.avail-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.avail-chips:empty { display: none; }
+.chip-btn { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 11.5px; padding: 2px 4px 2px 8px; border-radius: 10px; border: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); cursor: pointer; font-variant-numeric: tabular-nums; }
+.chip-btn .icon { width: 11px; height: 11px; opacity: .7; }
+.avail-actions { display: flex; gap: 8px; align-items: center; }
+.avail-actions .primary { flex: 1; justify-content: center; }
+.avail-actions button:disabled { opacity: .5; cursor: default; filter: none; }
+/* the calendar beside the email: one day at a time, going down */
+.avail-days { flex: 1; overflow-y: auto; border-top: var(--hairline) solid var(--edge); position: relative; }
+.ad { --hour: 40px; }
+.ad-head { position: sticky; top: 0; z-index: 7; display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; background: color-mix(in srgb, var(--panel) 85%, var(--card)); border-bottom: var(--hairline) solid var(--edge); }
+.ad-name { font-size: 12.5px; font-weight: 700; }
+.ad-name.today { color: var(--accent-ink, var(--accent)); }
+.ad-free { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ad-refold { width: 22px; height: 22px; }
+.ad-refold .icon { width: 13px; height: 13px; transform: rotate(-90deg); }
+.ad-allday { display: flex; flex-direction: column; gap: 2px; padding: 3px 8px 3px 52px; border-bottom: var(--hairline) solid var(--edge); }
+.ad-grid { display: grid; grid-template-columns: 48px 1fr; padding-top: 8px; }
+.ad-grid .tg-col { margin-right: 8px; }
+.ad-past { position: absolute; left: 0; right: 0; top: 0; background: color-mix(in srgb, var(--text) 5%, transparent); pointer-events: none; }
+.ad-fold { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; font: inherit; font-size: 12px; padding: 6px 12px; border: 0; border-bottom: var(--hairline) solid var(--edge); background: color-mix(in srgb, var(--text) 3%, transparent); color: var(--text); cursor: pointer; }
+.ad-fold:hover { background: var(--hover); }
+.ad-fold .icon { width: 12px; height: 12px; color: var(--muted); }
+.ad-fold span:first-of-type { font-weight: 600; white-space: nowrap; }
+.ad-fold .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ad-more { display: block; margin: 10px auto 14px; font-size: 12px; }
+.ad-pick { position: absolute; left: 2px; right: 2px; z-index: 4; border-radius: 6px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); font: inherit; font-size: 11px; font-weight: 700; padding: 1px 6px; text-align: left; display: flex; align-items: flex-start; gap: 6px; overflow: hidden; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
+.ad-pick .ad-tag { margin-left: auto; font-weight: 500; opacity: .8; }
+.ad-pick.ghost { pointer-events: none; border-style: dashed; background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.avail-menu { position: fixed; z-index: 45; width: 260px; background: var(--card); border: var(--hairline) solid var(--edge); border-radius: var(--r-l, 10px); box-shadow: var(--shadow-sheet); padding: 6px; animation: rise-in .12s ease-out; }
+.am-head { display: flex; flex-direction: column; padding: 4px 8px 6px; font-size: 12px; color: var(--muted); }
+.am-head b { color: var(--text); font-size: 13px; }
+.am-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font: inherit; font-size: 12.5px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; }
+.am-item:hover:not(:disabled), .am-item:focus-visible { background: var(--hover); }
+.am-item:disabled { opacity: .45; cursor: default; }
+.am-item .icon { width: 14px; height: 14px; color: var(--muted); flex-shrink: 0; }
+.am-item small { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.avail-month { width: 236px; padding: 8px; }
+.avail-month .mini-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 12.5px; margin-bottom: 4px; }
+.avail-month .mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; text-align: center; font-size: 11.5px; }
+.avail-month .mini-grid .dow { color: var(--muted); font-size: 10.5px; padding: 3px 0; }
+.avail-month .mini-grid button { font: inherit; border: 0; background: transparent; color: var(--text); padding: 4px 0; border-radius: 6px; cursor: pointer; }
+.avail-month .mini-grid button:hover:not(:disabled) { background: var(--hover); }
+.avail-month .mini-grid button.out { color: var(--muted); }
+.avail-month .mini-grid button.today { background: var(--accent); color: var(--accent-text); }
+.avail-month .mini-grid button:disabled { opacity: .35; cursor: default; }
+.pk-email { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.pk-email button { gap: 6px; font-size: 12.5px; }
 
 /* The calendar's own layers sit under the sheets. */
 .cal-main { isolation: isolate; }
