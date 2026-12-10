@@ -74,6 +74,25 @@ fn client(provider: Provider) -> Option<Client> {
     }
 }
 
+/// The same services, asked for the calendars only: a sign-in of its own, so that
+/// the mail sign-in keeps asking for mail and nothing else.
+fn calendar_client(provider: Provider) -> Option<Client> {
+    let mut c = client(provider)?;
+    c.scopes = match provider {
+        Provider::Microsoft => "openid email offline_access https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Calendars.ReadWrite.Shared",
+        _ => "openid email https://www.googleapis.com/auth/calendar",
+    };
+    Some(c)
+}
+
+/// The services whose calendars this build can read.
+pub fn calendar_available() -> Vec<Provider> {
+    [Provider::Microsoft, Provider::Gmail]
+        .into_iter()
+        .filter(|p| calendar_client(*p).is_some())
+        .collect()
+}
+
 /// The services this build can sign in to.
 pub fn available() -> Vec<Provider> {
     [Provider::Microsoft, Provider::Gmail]
@@ -279,6 +298,42 @@ pub async fn sign_in(
     open: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<SignedIn> {
     let client = client(provider).context("this build has no sign-in for this service")?;
+    let (signed, access, expires_in) = sign_in_with(&client, hint, open).await?;
+    remember(&signed.email, access.clone(), expires_in).await;
+    if !hint.is_empty() {
+        remember(hint, access, expires_in).await;
+    }
+    Ok(signed)
+}
+
+/// Signs in to the calendars of a service; the access token is kept for that connection.
+pub async fn sign_in_calendar(
+    provider: Provider,
+    hint: &str,
+    open: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<SignedIn> {
+    let client = calendar_client(provider).context("this build has no sign-in for this service")?;
+    let (mut signed, access, expires_in) = sign_in_with(&client, hint, open).await?;
+    if signed.email.is_empty() {
+        signed.email = hint.trim().to_string();
+    }
+    anyhow::ensure!(
+        !signed.email.is_empty(),
+        "the service did not say which address signed in"
+    );
+    let conn = crate::calendar::Connection {
+        provider,
+        email: signed.email.clone(),
+    };
+    remember(&conn.key(), access, expires_in).await;
+    Ok(signed)
+}
+
+async fn sign_in_with(
+    client: &Client,
+    hint: &str,
+    open: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(SignedIn, String, Option<u64>)> {
     let v4 = TcpListener::bind(("127.0.0.1", 0))
         .await
         .context("cannot open a local port for the sign-in")?;
@@ -287,7 +342,7 @@ pub async fn sign_in(
     let v6 = TcpListener::bind(("::1", port)).await.ok();
     let redirect = format!("http://{}:{port}/", client.redirect_host);
     let (state, verifier) = (random_text()?, random_text()?);
-    open(&authorize_url(&client, &redirect, &state, &verifier, hint)?).map_err(|e| anyhow!(e))?;
+    open(&authorize_url(client, &redirect, &state, &verifier, hint)?).map_err(|e| anyhow!(e))?;
 
     let code = tokio::time::timeout(SIGN_IN_TIMEOUT, wait_for_code(v4, v6, &state))
         .await
@@ -298,7 +353,7 @@ pub async fn sign_in(
         ("redirect_uri", &redirect),
         ("code_verifier", &verifier),
     ];
-    let reply = token_request(&client, &form).await?;
+    let reply = token_request(client, &form).await?;
     let (Some(access), Some(refresh)) = (reply.access_token, reply.refresh_token) else {
         bail!(
             "the sign-in failed: {}",
@@ -311,16 +366,16 @@ pub async fn sign_in(
         .filter(|e| !e.is_empty())
         .or(who.preferred_username)
         .unwrap_or_default();
-    remember(&email, access.clone(), reply.expires_in).await;
-    if !hint.is_empty() {
-        remember(hint, access, reply.expires_in).await;
-    }
     let personal = who.tid.as_deref() == Some(MICROSOFT_PERSONAL_TENANT);
-    Ok(SignedIn {
-        email,
-        refresh_token: refresh,
-        personal,
-    })
+    Ok((
+        SignedIn {
+            email,
+            refresh_token: refresh,
+            personal,
+        },
+        access,
+        reply.expires_in,
+    ))
 }
 
 struct Token {
@@ -376,14 +431,25 @@ fn must_sign_in_again(error: &str) -> bool {
 
 /// A valid access token for the account, renewed if needed.
 pub async fn access_token(account: &Account) -> Result<String> {
+    let client = client(account.provider()).context("this build has no sign-in for this service")?;
+    let expired = || anyhow!("Your sign-in to {} has expired. {SIGN_IN_AGAIN}.", account.email);
+    token_for(&client, account.key(), expired).await
+}
+
+/// A valid access token for a calendar connection, renewed if needed.
+pub async fn calendar_token(conn: &crate::calendar::Connection) -> Result<String> {
+    let client = calendar_client(conn.provider).context("this build has no sign-in for this service")?;
+    let expired = || anyhow!("Your calendar sign-in to {} has expired. {SIGN_IN_AGAIN}.", conn.email);
+    token_for(&client, &conn.key(), expired).await
+}
+
+async fn token_for(client: &Client, account_key: &str, expired: impl Fn() -> anyhow::Error) -> Result<String> {
     let mut all = tokens().lock().await;
-    if let Some(token) = all.get(&key(account.key())).filter(|t| t.expires > Instant::now()) {
+    if let Some(token) = all.get(&key(account_key)).filter(|t| t.expires > Instant::now()) {
         return Ok(token.value.clone());
     }
-    let expired = || anyhow!("Your sign-in to {} has expired. {SIGN_IN_AGAIN}.", account.email);
-    let client = client(account.provider()).context("this build has no sign-in for this service")?;
-    let refresh = secret::get_refresh_token(account.key())?.ok_or_else(expired)?;
-    let reply = token_request(&client, &[("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await?;
+    let refresh = secret::get_refresh_token(account_key)?.ok_or_else(&expired)?;
+    let reply = token_request(client, &[("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await?;
     if let Some(error) = &reply.error {
         if must_sign_in_again(error) {
             return Err(expired());
@@ -396,10 +462,10 @@ pub async fn access_token(account: &Account) -> Result<String> {
     let value = reply.access_token.context("no access token from the sign-in service")?;
     // Microsoft replaces the refresh token, Google keeps the old one.
     if let Some(new) = reply.refresh_token.filter(|r| *r != refresh) {
-        secret::set_refresh_token(account.key(), &new)?;
+        secret::set_refresh_token(account_key, &new)?;
     }
     all.insert(
-        key(account.key()),
+        key(account_key),
         Token {
             value: value.clone(),
             expires: valid_until(reply.expires_in),
