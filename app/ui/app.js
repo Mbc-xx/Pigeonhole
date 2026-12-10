@@ -280,6 +280,7 @@ function describeWhen(inv) {
 function renderInvite(inv) {
   const box = $("reader-invite");
   box.hidden = !inv;
+  window.calendarInvite?.(inv);
   if (!inv) return;
   const cancelled = inv.method === "CANCEL";
   const isReply = inv.method === "REPLY";

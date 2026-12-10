@@ -3,6 +3,7 @@
 pub mod account;
 pub mod advisories;
 pub mod board;
+pub mod calendar;
 pub mod files;
 pub mod imap;
 pub mod importance;

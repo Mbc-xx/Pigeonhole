@@ -1,6 +1,7 @@
 // No console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod calendar;
 mod contacts;
 mod notifications;
 mod security;
@@ -2932,6 +2933,17 @@ fn main() {
             open_notification_settings,
             respond_invite,
             add_to_calendar,
+            calendar::calendar_providers,
+            calendar::calendar_settings,
+            calendar::save_calendar_settings,
+            calendar::calendar_connect,
+            calendar::calendar_disconnect,
+            calendar::calendar_cached,
+            calendar::calendar_sync,
+            calendar::calendar_save_event,
+            calendar::calendar_delete_event,
+            calendar::calendar_respond,
+            calendar::calendar_by_uid,
             render_markdown,
             attachment_data,
             export_settings,
