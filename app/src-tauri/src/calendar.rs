@@ -135,6 +135,10 @@ pub async fn calendar_connect(
 /// Removes a calendar account: its sign-in and its local copy go too.
 #[tauri::command]
 pub async fn calendar_disconnect(conn: String) -> CmdResult<CalendarSettings> {
+    // Only a calendar sign-in can be forgotten here, never a mailbox's.
+    if !conn.starts_with("calendar:") {
+        return Err("This is not a calendar account".into());
+    }
     let mut s = calendar::load_settings().map_err(err)?;
     s.connections.retain(|c| c.key() != conn);
     s.calendars.retain(|k, _| !k.starts_with(&format!("{conn}|")));
