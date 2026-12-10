@@ -17,7 +17,7 @@ function nextWorkday() {
   return d;
 }
 
-function fakeCalendar(day) {
+function fakeCalendar(day, extra = []) {
   const at = (h) => Math.floor(+day / 1000) + h * 3600;
   const ev = (id, title, from, to) => ({ conn: CONN, calendar: SHARED, id, title, location: "", notes: "", start: at(from), end: at(to), all_day: false, start_date: "", end_date: "", status: "confirmed", free: false, meet_url: "", meet_kind: "", attendees: [], organizer: "office@studio.example", organizer_name: "", i_organize: false, my_response: "", series: null, ical_uid: id + "@x", web_link: "" });
   const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -26,6 +26,7 @@ function fakeCalendar(day) {
   // All-day notes I typed myself: being their organizer does not make them mine.
   const allDay = (id, title) => ({ ...ev(id, title, 0, 0), all_day: true, start_date: key(day), end_date: key(next), i_organize: true, organizer: "me@studio.example" });
   const events = [ev("a", "[M] Offer review", 10, 11), ev("b", "[L] Supplier call", 11, 12), ev("c", "[am] Maybe meeting", 14, 15), allDay("d", "[M] Trade fair"), allDay("e", "Luca: holiday")];
+  for (const [id, title, from, to] of extra) events.push(ev(id, title, from, to));
   const settings = {
     connections: [{ provider: "gmail", email: "me@studio.example" }],
     calendars: { [`${CONN}|${SHARED}`]: { hidden: false, not_busy: false, rule: { letter: "M", mine: "\\[[A-Za-z]*M[A-Za-z]*\\]", maybe: "\\[[A-Za-z]*m[A-Za-z]*\\]", invited: true, others: "hide" } } },
@@ -122,4 +123,16 @@ test("an event at odd minutes, such as 10:00–10:25, can be saved", async () =>
   const { start, end } = saved[0].input;
   assert.match(String(start), /10:00/);
   assert.match(String(end), /10:25/);
+});
+
+test("a short event before work keeps its minimum height and is set beside the next, not over it", async () => {
+  const day = nextWorkday();
+  const app = await openApp({ handlers: fakeCalendar(day, [["s1", "[M] Quick check", 7, 7 + 5 / 60], ["s2", "[M] Early call", 7 + 5 / 60, 8]]) });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.$("nav-calendar").click();
+  await wait(20);
+  app.run(`document.querySelector('[data-view="day"]')?.click()`);
+  await app.until(() => app.get(`[...document.querySelectorAll(".tg-col .ev")].some((b) => b.textContent.includes("Quick check"))`) || (app.$("cal-next").click(), false), "the day with the early events");
+  const lefts = app.get(`["Quick check", "Early call"].map((t) => [...document.querySelectorAll(".tg-col .ev")].find((b) => b.textContent.includes(t)).style.left)`);
+  assert.notEqual(lefts[0], lefts[1], "side by side");
 });
