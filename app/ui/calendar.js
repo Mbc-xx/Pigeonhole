@@ -436,8 +436,9 @@
     renderGrid(main);
   }
 
-  /// Side-by-side columns for events that overlap.
-  function layout(list) {
+  /// Side-by-side columns for events that overlap. `endOf` gives where an event
+  /// ends as drawn: a short one keeps a minimum height and may reach the next.
+  function layout(list, endOf = (e) => +e.e) {
     const sorted = [...list].sort((a, b) => a.s - b.s || b.e - a.e);
     const out = new Map();
     let cluster = [];
@@ -447,7 +448,7 @@
       for (const e of cluster) {
         let i = cols.findIndex((end) => end <= e.s);
         if (i < 0) i = cols.push(0) - 1;
-        cols[i] = e.e;
+        cols[i] = endOf(e);
         out.set(e, { col: i });
       }
       for (const e of cluster) out.get(e).cols = cols.length;
@@ -456,11 +457,17 @@
     for (const e of sorted) {
       if (cluster.length && e.s >= clusterEnd) flush();
       cluster.push(e);
-      clusterEnd = Math.max(clusterEnd, +e.e);
+      clusterEnd = Math.max(clusterEnd, endOf(e));
     }
     flush();
     return out;
   }
+
+  /// The end of an event as drawn on day `d` with scale `sc`, at least `least` px tall.
+  const drawnEnd = (d, sc, least) => (e) => {
+    const s = e.s < d ? 0 : minutes(e.s);
+    return Math.max(+e.e, +d + sc.min(sc.y(s) + least + 2) * 60000);
+  };
 
   const workMinutes = () => {
     const [fh, fm] = (C.settings?.work_from || "09:00").split(":").map(Number);
@@ -580,7 +587,7 @@
       }
       // Events crossing midnight show their part of the day.
       const dayEvents = list.filter((e) => !e.all_day && e.s < addDays(d, 1) && e.e > d);
-      const pos = layout(dayEvents);
+      const pos = layout(dayEvents, drawnEnd(d, sc, 18));
       for (const e of dayEvents) {
         const p = pos.get(e);
         const c = calOf(e);
@@ -1676,7 +1683,7 @@
       line.style.top = sc.y(minutes(now)) + "px";
       col.append(past, line);
     }
-    const pos = layout(timed);
+    const pos = layout(timed, drawnEnd(d, sc, 16));
     for (const e of timed) {
       const p = pos.get(e);
       const c = calOf(e);
