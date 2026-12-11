@@ -5,16 +5,18 @@ A desktop mail app that works like a kanban board. Your folders become columns
 really moves it on the mail server, so every other client sees the same thing.
 It keeps track of what you wait on and what you still have to do, works with
 several accounts and without a connection, and is quick to drive from the
-keyboard.
+keyboard. Your Google and Microsoft 365 calendars sit beside your email, in one
+view, with their meeting links.
 
 It works with any mailbox that speaks IMAP, and signs in to iCloud, Gmail and
 Microsoft 365 / Outlook.com without typing servers. Written in Rust with
 [Tauri](https://tauri.app); open source under the MIT license.
 
-[![Watch a 90-second tour of Pigeonhole: the board, reading, search and writing](docs/video-tour.jpg)](docs/pigeonhole-tour.mp4)
+[![Watch a two-minute tour of Pigeonhole: the board, reading, search, writing and the calendar](docs/video-tour.jpg)](docs/pigeonhole-tour.mp4)
 
 <sub>The tour: moving emails between columns, undo, Waiting and Todo, filters,
-reading and quick reply, search, writing, accounts, updates and themes.</sub>
+reading and quick reply, search, writing, the calendar with its search and the
+email behind a meeting, and themes.</sub>
 
 ![The board: Inbox, Todo, Waiting and Done columns, with replies counted in the top bar](docs/screenshot-board.png)
 
@@ -26,7 +28,11 @@ reading and quick reply, search, writing, accounts, updates and themes.</sub>
 
 ![Search across every folder, each result tagged with its folder](docs/screenshot-search.png)
 
-<sub>Video and screenshots made with fictional demo data.</sub>
+![The calendar: a week of Google and Microsoft 365 events side by side](docs/screenshot-calendar.png)
+
+![Searching the calendar, with the right-click menu that opens the email holding the meeting link](docs/screenshot-calendar-search.png)
+
+<sub>Video and screenshots made with fictional demo data, by `docs/demo/media.mjs`.</sub>
 
 ## Download
 
@@ -159,6 +165,32 @@ variables come from there.
 - **Sidebar**: choose which folders it shows, their order and color; the Move
   to… list has its own choice of folders and a field to find one by name. It
   folds into a rail of icons (⌘B).
+
+### Calendar
+
+- **Google and Microsoft 365 side by side.** Connect one or more calendar
+  accounts (Settings → Calendar) and see their calendars together by day, week,
+  two weeks, month or as an agenda, each in its own color; hide the weekend or
+  a calendar with a click.
+- **Events with their meeting.** Create, move and stretch events by dragging;
+  the editor adds a Teams or Google Meet link, or one of your own (Zoom, Webex…),
+  and invites guests. Join with one button, answer invitations (Yes / Maybe /
+  No) and see who is coming.
+- **Search** (/) finds events by the words in their title or description,
+  accents aside, coming ones first and then the past; a double click shows the
+  event on its day.
+- **Right-click an event** to join, copy its link or **open the email with the
+  link**: Pigeonhole looks for the meeting's code in your emails, on this
+  computer and then on the server, and opens that conversation.
+- **Which events are mine.** On a shared calendar, a letter in the title
+  ("[M] Offer review") marks the events that involve you; the others can be
+  faded or hidden, and never count as busy.
+- **Free times while you write.** Beside the composer, the days ahead show when
+  you are free; pick times and they go in the email, or hold them in your
+  calendar. "Put the link in the email" writes an event's meeting link, named
+  after the event.
+- **Invitations** in your email say whether they are already in your calendar,
+  and a reminder pops up before each of your events.
 
 ### Several accounts
 

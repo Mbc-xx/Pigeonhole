@@ -120,6 +120,7 @@
     C.calendars = snap.calendars;
     C.events = snap.events.map(norm);
     C.synced = snap.synced;
+    found.all = null;
     // The calendar beside the email follows, unless it is under the user's hands.
     if ($("avail") && !$("avail").hidden && connected()) panelBusy() ? (avail.stale = true) : renderAvail();
   }
@@ -427,6 +428,7 @@
     if (!isOpen()) return;
     closePeek();
     const main = $("cal-main");
+    if (searchWords().length) return renderSearch(main);
     if (ui.view === "month") {
       const first = new Date(ui.cursor.getFullYear(), ui.cursor.getMonth(), 1);
       return renderMonth(main, mondayOf(first), 42, first.getMonth());
@@ -533,7 +535,7 @@
       const cell = el("div", "cell");
       const shown = open || items.length <= ALLDAY_FOLDED ? items : items.slice(0, ALLDAY_FOLDED - 1);
       for (const e of shown) {
-        const p = el("div", evClass(e, "ev-allday"), e.title);
+        const p = tag(el("div", evClass(e, "ev-allday"), e.title), e);
         p.style.setProperty("--cal", colorOf(calOf(e)));
         p.onclick = (ev) => openPeek(e, ev.currentTarget);
         cell.append(p);
@@ -591,7 +593,7 @@
       for (const e of dayEvents) {
         const p = pos.get(e);
         const c = calOf(e);
-        const box = el("div", evClass(e, "ev") + (ui.selected === e ? " selected" : ""));
+        const box = tag(el("div", evClass(e, "ev") + (ui.selected === e ? " selected" : "")), e);
         box.style.setProperty("--cal", colorOf(c));
         const s = e.s < d ? 0 : minutes(e.s);
         const en = e.e >= addDays(d, 1) ? 24 * 60 : minutes(e.e);
@@ -680,7 +682,7 @@
 
   // Moving or stretching an event; a simple click opens its details.
   function startDrag(ev, e, box, mode, dates, ctx = null) {
-    if (ev.button !== 0) return;
+    if (ev.button !== 0 || ev.ctrlKey) return;
     ev.stopPropagation();
     const x0 = ev.clientX;
     const y0 = ev.clientY;
@@ -804,7 +806,7 @@
       const items = onDay(list, d).sort((a, b) => b.all_day - a.all_day || a.s - b.s);
       const room = month === null ? 8 : 3;
       for (const e of items.slice(0, room)) {
-        const p = el("div", evClass(e, "mg-pill"));
+        const p = tag(el("div", evClass(e, "mg-pill")), e);
         p.style.setProperty("--cal", colorOf(calOf(e)));
         p.append(el("span", "dot"));
         if (!e.all_day) p.append(el("span", "h", hm(e.s)));
@@ -840,7 +842,7 @@
       date.append(el("span", "muted", fmt(d, { day: "numeric", month: "long" }) + (isToday ? " · today" : "")));
       const evs = el("div", "ag-list");
       for (const e of items) {
-        const r = el("div", evClass(e, "ag-ev"));
+        const r = tag(el("div", evClass(e, "ag-ev")), e);
         r.style.setProperty("--cal", colorOf(calOf(e)));
         const info = el("div");
         info.append(el("div", null, e.title));
@@ -866,6 +868,247 @@
 
   const openUrl = (url) => invoke("open_url", { url }).catch((e) => toast("Could not open the link: " + e));
   const meetName = (e) => ({ teams: "Teams", meet: "Meet", zoom: "Zoom", webex: "Webex" })[e.meet_kind] || "meeting";
+
+  // ---------- search ----------
+  /// Words compared without case or accents.
+  const fold = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const searchWords = () => fold($("cal-search")?.value).split(/\s+/).filter(Boolean);
+  /// Whether every word is in the event's title or description.
+  const matches = (e, words) => {
+    const text = fold(`${e.title}\n${e.notes}`);
+    return words.every((w) => text.includes(w));
+  };
+  /// Every event of the local copy, not only the shown span (read once per search).
+  const found = { all: null, loading: null };
+  const SEARCH_YEARS = 3;
+  function loadAll() {
+    if (found.all) return Promise.resolve(found.all);
+    if (!found.loading) {
+      const from = addDays(today(), -SEARCH_YEARS * 366);
+      const to = addDays(today(), SEARCH_YEARS * 366);
+      found.loading = invoke("calendar_cached", { from: secs(from), to: secs(to) })
+        .then((snap) => (found.all = snap.events.map(norm)))
+        .catch(() => (found.all = C.events))
+        .finally(() => (found.loading = null));
+    }
+    return found.loading;
+  }
+  /// The same events as the views show: hidden calendars and others' events left out.
+  const shownOf = (list) =>
+    list.filter((e) => {
+      const c = calOf(e);
+      if (!c || pref(c).hidden) return false;
+      return !(involvement(e) === "others" && (pref(c).rule?.others || "hide") === "hide");
+    });
+
+  /// A piece of the description around the first word found there, with the words marked.
+  function snippet(e, words) {
+    const notes = (e.notes || "").replace(/\s+/g, " ").trim();
+    const f = fold(notes);
+    const at = Math.min(...words.map((w) => f.indexOf(w)).filter((i) => i >= 0));
+    if (!isFinite(at) || words.every((w) => fold(e.title).includes(w))) return null;
+    const from = Math.max(0, at - 30);
+    const text = (from ? "…" : "") + notes.slice(from, from + 120) + (from + 120 < notes.length ? "…" : "");
+    return marked(text, words, "snip");
+  }
+  /// Text with the words found marked (the folded text keeps the same length for Latin letters).
+  function marked(text, words, cls) {
+    const box = el("div", cls);
+    const f = fold(text);
+    if (f.length !== text.length) return (box.textContent = text), box;
+    const hits = [];
+    for (const w of words) for (let i = f.indexOf(w); i >= 0; i = f.indexOf(w, i + 1)) hits.push([i, i + w.length]);
+    hits.sort((a, b) => a[0] - b[0]);
+    let pos = 0;
+    for (const [a, b] of hits) {
+      if (a < pos) continue;
+      box.append(document.createTextNode(text.slice(pos, a)), el("mark", null, text.slice(a, b)));
+      pos = b;
+    }
+    box.append(document.createTextNode(text.slice(pos)));
+    return box;
+  }
+
+  function renderSearch(main) {
+    const words = searchWords();
+    const box = el("div", "ag cal-results");
+    if (!found.all) {
+      box.append(el("p", "muted cal-none", "Searching…"));
+      main.replaceChildren(box);
+      loadAll().then(() => searchWords().length && renderMain());
+      return;
+    }
+    const hits = shownOf(found.all).filter((e) => matches(e, words));
+    const now = new Date();
+    const coming = hits.filter((e) => e.e > now).sort((a, b) => a.s - b.s);
+    const past = hits.filter((e) => e.e <= now).sort((a, b) => b.s - a.s);
+    const text = $("cal-search").value.trim();
+    if (!hits.length) box.append(el("p", "muted cal-none", `No event has “${text}” in the title or the description.`));
+    const section = (title, list) => {
+      if (!list.length) return;
+      box.append(el("div", "cs-head", `${title} · ${list.length}`));
+      const evs = el("div", "ag-list");
+      evs.style.padding = "0 20px";
+      for (const e of list) {
+        const r = tag(el("div", evClass(e, "ag-ev cs-ev")), e);
+        r.style.setProperty("--cal", colorOf(calOf(e)));
+        const day = fmt(e.s, { weekday: "short", day: "numeric", month: "short", ...(e.s.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+        const info = el("div");
+        info.append(marked(e.title, words, "cs-title"));
+        const snip = snippet(e, words);
+        if (snip) info.append(snip);
+        else if (e.location) info.append(el("div", "where", e.location));
+        r.append(el("span", "h", e.all_day ? day : `${day} · ${hm(e.s)}`), el("span", "dot"), info);
+        if (e.meet_url && e.e > now) {
+          const j = el("button", "join", "Join");
+          j.onclick = (ev) => {
+            ev.stopPropagation();
+            openUrl(e.meet_url);
+          };
+          r.append(j);
+        } else r.append(el("span"));
+        r.title = `${whenText(e)}\nDouble-click to show it in the calendar`;
+        r.onclick = () => openPeek(e, r);
+        r.ondblclick = () => showInCalendar(e);
+        evs.append(r);
+      }
+      box.append(evs);
+    };
+    section("Coming", coming);
+    section("Past", past);
+    main.replaceChildren(box);
+  }
+
+  /// Leaves the search for the event's own day in the calendar, with its details open.
+  function showInCalendar(e) {
+    $("cal-search").value = "";
+    showEvent(e);
+  }
+
+  // ---------- right click on an event ----------
+  const boxEvent = new WeakMap();
+  const tag = (node, e) => (boxEvent.set(node, e), node);
+  document.addEventListener("contextmenu", (ev) => {
+    let n = ev.target;
+    while (n && !boxEvent.has(n)) n = n.parentElement;
+    if (!n) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openEventMenu(boxEvent.get(n), ev.clientX, ev.clientY, n);
+  });
+
+  function openEventMenu(e, x, y, anchor) {
+    const run = (fn) => () => {
+      closeConvMenu();
+      fn();
+    };
+    popMenuAt(x, y, (m) => {
+      m.classList.add("ev-menu");
+      m.append(menuButton("calendar", "Details", run(() => openPeek(e, anchor))));
+      if (searchWords().length && $("cal-main").contains(anchor)) m.append(menuButton("forward", "Show in the calendar", run(() => showInCalendar(e))));
+      if (e.meet_url) {
+        m.append(
+          el("div", "menu-sep"),
+          menuButton("video", `Join ${meetName(e)}`, run(() => openUrl(e.meet_url))),
+          menuButton("link", "Copy the link", run(() => copyEventLink(e).then(() => toast("Link copied, named after the event", "info")))),
+          menuButton("envelope", "Open the email with the link", run(() => openLinkThread(e, x, y))),
+        );
+      }
+    });
+  }
+
+  /// Distinctive words of a meeting link, as the text of an email holds them: the
+  /// meeting's number or code rather than the whole address, which emails often break.
+  function linkWords(url) {
+    let u;
+    try {
+      u = new URL(url);
+    } catch (_) {
+      return [];
+    }
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname;
+    let m;
+    if (host.endsWith("zoom.us") && (m = path.match(/\/(?:j|w|my)\/(\d{6,})/))) return [m[1]];
+    if (host === "meet.google.com" && (m = path.match(/^\/([a-z]{3}-[a-z]{4}-[a-z]{3})\b/i))) return [m[1].toLowerCase()];
+    if (host.endsWith("teams.microsoft.com") || host.endsWith("teams.live.com")) {
+      if ((m = path.match(/meeting_([A-Za-z0-9]{8,})/))) return [m[1].slice(0, 24)];
+      if ((m = path.match(/\/meet\/(\d{6,})/))) return [m[1]];
+    }
+    // Any other link: its longest code, in the address or its query.
+    const codes = (path + " " + u.search).match(/[A-Za-z0-9]{6,}/g) || [];
+    const best = codes.filter((c) => /\d/.test(c)).sort((a, b) => b.length - a.length)[0];
+    return best ? [best.slice(0, 32)] : [];
+  }
+
+  /// The newest email of each conversation among those found, newest first.
+  function byConversation(entries) {
+    const key = (c) => (c.thread_refs?.[0] || c.message_id || "").toLowerCase() || c.uid + "";
+    const best = new Map();
+    for (const en of entries) {
+      const k = key(en.card);
+      if (!best.has(k) || en.card.date > best.get(k).card.date) best.set(k, en);
+    }
+    return [...best.values()].sort((a, b) => b.card.date - a.card.date);
+  }
+
+  /// Finds the emails where the meeting's link was written (on this computer first, then
+  /// on the server) and opens that conversation; with several, the user picks one.
+  async function openLinkThread(e, x, y) {
+    const words = linkWords(e.meet_url);
+    if (!words.length) return noLinkThread(e);
+    const query = { words };
+    toast(`Looking for the email with the link of “${e.title}”…`, "info");
+    let entries = await invoke("search_local", { query }).catch(() => []);
+    if (!entries.length) {
+      const folders = typeof state !== "undefined" ? (state.columns || []).map((c) => c.folder) : [];
+      try {
+        entries = await invoke("search_emails", { query, inBody: true, folders, scope: "main" });
+        if (!entries.length) entries = await invoke("search_emails", { query, inBody: true, folders, scope: "rest" });
+      } catch (err) {
+        $("toast").hidden = true;
+        return toast("Could not search the emails: " + err);
+      }
+    }
+    $("toast").hidden = true;
+    const threads = byConversation(entries);
+    if (!threads.length) return noLinkThread(e);
+    if (threads.length === 1) return openThread(threads[0]);
+    popMenuAt(x, y, (m) => {
+      m.classList.add("ev-menu");
+      m.append(el("div", "menu-head", "Emails with the link"));
+      for (const t of threads.slice(0, 8)) {
+        const b = menuButton("envelope", t.card.subject || "(no subject)", () => {
+          closeConvMenu();
+          openThread(t);
+        });
+        const when = new Date(t.card.date * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+        b.querySelector("span").append(el("span", "menu-sub", `${t.card.from || t.card.from_address} · ${when}`));
+        m.append(b);
+      }
+    });
+  }
+
+  function noLinkThread(e) {
+    toast(`No email holds the link of “${e.title}”`, "info", {
+      label: "Search the title",
+      run: () => {
+        closePeek();
+        closeCalendar();
+        if (typeof renderFolders === "function") renderFolders();
+        $("search").value = e.title;
+        startSearch(e.title);
+      },
+    });
+  }
+
+  /// Back to the email, with the conversation open.
+  function openThread(t) {
+    closePeek();
+    closeCalendar();
+    if (typeof renderFolders === "function") renderFolders();
+    openReader(t.folder, t.card);
+  }
 
   // ---------- details ----------
   function whenText(e) {
@@ -1444,11 +1687,13 @@
     render();
   }
   function setView(v) {
+    $("cal-search").value = "";
     ui.view = v;
     local.set("cal-view", v);
     render();
   }
   function go(d) {
+    $("cal-search").value = "";
     ui.cursor = startOfDay(d);
     miniMonth = new Date(d.getFullYear(), d.getMonth(), 1);
     render();
@@ -1639,7 +1884,7 @@
     if (allDay.length) {
       const a = el("div", "ad-allday");
       for (const e of allDay) {
-        const p = el("div", evClass(e, "ev-allday"), e.title);
+        const p = tag(el("div", evClass(e, "ev-allday"), e.title), e);
         p.style.setProperty("--cal", colorOf(calOf(e)));
         p.onclick = (ev) => openPeek(e, ev.currentTarget);
         a.append(p);
@@ -1687,7 +1932,7 @@
     for (const e of timed) {
       const p = pos.get(e);
       const c = calOf(e);
-      const box = el("div", evClass(e, "ev"));
+      const box = tag(el("div", evClass(e, "ev")), e);
       box.style.setProperty("--cal", colorOf(c));
       const s = e.s < d ? 0 : minutes(e.s);
       const en = e.e >= addDays(d, 1) ? 24 * 60 : minutes(e.e);
@@ -2413,7 +2658,7 @@
       const typing = ev.target.closest?.("input, textarea, select, [contenteditable='true']");
       if (typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const k = ev.key.toLowerCase();
-      const run = { t: () => $("cal-today").click(), n: newEvent, arrowleft: () => step(-1), arrowright: () => step(1), d: () => setView("day"), w: () => setView("week"), 2: () => setView("2weeks"), x: () => setView("2weeks"), e: toggleWeekends, m: () => setView("month"), a: () => setView("agenda") }[k];
+      const run = { "/": () => $("cal-search").focus(), t: () => $("cal-today").click(), n: newEvent, arrowleft: () => step(-1), arrowright: () => step(1), d: () => setView("day"), w: () => setView("week"), 2: () => setView("2weeks"), x: () => setView("2weeks"), e: toggleWeekends, m: () => setView("month"), a: () => setView("agenda") }[k];
       if (!run && k.length !== 1) return;
       // The board's own keys do nothing here.
       ev.preventDefault();
@@ -2422,6 +2667,22 @@
     },
     true,
   );
+
+  // The search field: the results follow the typing; Esc empties it.
+  let searchTimer = null;
+  $("cal-search").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderMain, 120);
+  });
+  $("cal-search").addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (!$("cal-search").value) return $("cal-search").blur();
+    $("cal-search").value = "";
+    renderMain();
+  });
+  $("cal-search").addEventListener("search", () => !$("cal-search").value && renderMain());
 
   // ---------- start ----------
   async function start() {

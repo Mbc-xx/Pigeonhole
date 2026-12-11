@@ -2,7 +2,7 @@
 // the free times offered in an email leave out what is mine, never what is others'.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openApp } from "./harness.mjs";
+import { openApp, card } from "./harness.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const CONN = "calendar:google:me@studio.example";
@@ -26,7 +26,7 @@ function fakeCalendar(day, extra = []) {
   // All-day notes I typed myself: being their organizer does not make them mine.
   const allDay = (id, title) => ({ ...ev(id, title, 0, 0), all_day: true, start_date: key(day), end_date: key(next), i_organize: true, organizer: "me@studio.example" });
   const events = [ev("a", "[M] Offer review", 10, 11), ev("b", "[L] Supplier call", 11, 12), ev("c", "[am] Maybe meeting", 14, 15), allDay("d", "[M] Trade fair"), allDay("e", "Luca: holiday")];
-  for (const [id, title, from, to] of extra) events.push(ev(id, title, from, to));
+  for (const [id, title, from, to, fields] of extra) events.push({ ...ev(id, title, from, to), ...fields });
   const settings = {
     connections: [{ provider: "gmail", email: "me@studio.example" }],
     calendars: { [`${CONN}|${SHARED}`]: { hidden: false, not_busy: false, rule: { letter: "M", mine: "\\[[A-Za-z]*M[A-Za-z]*\\]", maybe: "\\[[A-Za-z]*m[A-Za-z]*\\]", invited: true, others: "hide" } } },
@@ -135,4 +135,63 @@ test("a short event before work keeps its minimum height and is set beside the n
   await app.until(() => app.get(`[...document.querySelectorAll(".tg-col .ev")].some((b) => b.textContent.includes("Quick check"))`) || (app.$("cal-next").click(), false), "the day with the early events");
   const lefts = app.get(`["Quick check", "Early call"].map((t) => [...document.querySelectorAll(".tg-col .ev")].find((b) => b.textContent.includes(t)).style.left)`);
   assert.notEqual(lefts[0], lefts[1], "side by side");
+});
+
+test("the search finds events by their title or their description, without minding accents, and leaves out others' events", async () => {
+  const day = nextWorkday();
+  const app = await openApp({ handlers: fakeCalendar(day, [["n1", "[M] Budget", 15, 16, { notes: "We talk about the Café plans for next year" }]]) });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.$("nav-calendar").click();
+  await wait(20);
+  const search = async (text) => {
+    app.$("cal-search").value = text;
+    app.$("cal-search").dispatchEvent(new app.window.Event("input", { bubbles: true }));
+    await wait(200);
+    return app.get(`[...document.querySelectorAll("#cal-main .cs-ev")].map((r) => r.querySelector(".cs-title").textContent)`);
+  };
+  assert.deepEqual(await search("offer"), ["[M] Offer review"], "by the title");
+  assert.deepEqual(await search("cafe plans"), ["[M] Budget"], "by the description, every word, accents aside");
+  assert.match(app.get(`document.querySelector("#cal-main .cs-ev .snip").textContent`), /Café plans/);
+  assert.deepEqual(await search("supplier"), [], "not an event of someone else's");
+  assert.match(app.$("cal-main").textContent, /No event has “supplier”/);
+  // A double click leaves the search for the event's day.
+  await search("budget");
+  app.run(`document.querySelector("#cal-main .cs-ev").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+  await app.until(() => app.get(`!!document.querySelector("#cal-main .tg-col")`), "the week again");
+  assert.equal(app.$("cal-search").value, "");
+});
+
+test("a right click on an event opens the conversation where its meeting link was written", async () => {
+  const day = nextWorkday();
+  const mail = card(7, { subject: "Design review: the link", preview: "Join at https://meet.google.com/abc-defg-hij" });
+  const searched = [];
+  const app = await openApp({
+    data: { INBOX: [mail] },
+    handlers: {
+      ...fakeCalendar(day, [["m1", "[M] Design review", 9, 10, { meet_url: "https://meet.google.com/abc-defg-hij", meet_kind: "meet" }], ["m2", "[M] Other call", 16, 17, { meet_url: "https://zoom.us/j/98765432100", meet_kind: "zoom" }]]),
+      search_local: () => [],
+      search_emails: ({ query, inBody }) => (searched.push([query.words, inBody]), query.words[0] === "abc-defg-hij" ? [{ folder: "INBOX", card: mail }] : []),
+    },
+  });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.run(`local.set("cal-view", "week")`);
+  app.$("nav-calendar").click();
+  await wait(20);
+  await app.until(() => app.get(`[...document.querySelectorAll(".tg-col .ev")].some((b) => b.textContent.includes("Design review"))`) || (app.$("cal-next").click(), false), "the week of the event");
+  const rightClick = (title) =>
+    app.run(`[...document.querySelectorAll(".tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(title)})).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))`);
+  const choose = (text) => app.run(`[...document.querySelectorAll(".ev-menu button")].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
+
+  // No email holds the Zoom link: the title can be searched instead.
+  rightClick("Other call");
+  choose("Open the email with the link");
+  await app.until(() => /No email holds the link/.test(app.$("toast").textContent), "the toast");
+  assert.deepEqual(searched.map(([w]) => w[0]), ["98765432100", "98765432100"], "the meeting's number, in the main folders then the rest");
+
+  rightClick("Design review");
+  assert.ok(app.get(`!!document.querySelector(".ev-menu")`), "the menu");
+  choose("Open the email with the link");
+  await app.until(() => app.$("reader-subject").textContent === "Design review: the link", "the conversation open");
+  assert.ok(searched.at(-1)[1], "the text of the emails is searched");
+  assert.ok(!app.$("board-screen").classList.contains("calendar-mode"), "back to the email");
 });
