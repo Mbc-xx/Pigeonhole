@@ -1523,6 +1523,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 .mg-pill .h { color: var(--muted); font-variant-numeric: tabular-nums; }
 .mg-more { font-size: 11px; color: var(--muted); padding-left: 4px; }
 
+/* ---------- search ---------- */
+.cal-search { flex: 0 1 240px; min-width: 140px; }
+.cs-head { padding: 10px 20px 4px; color: var(--muted); font-size: 13px; }
+.cs-ev .h { white-space: nowrap; }
+.cs-ev .snip { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch; }
+.cs-ev mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 2px; }
+.conv-menu .menu-sub { display: block; font-size: 11px; color: var(--muted); }
+
 /* ---------- agenda ---------- */
 .ag { overflow-y: auto; padding: 8px 0 16px; }
 .ag-day { display: grid; grid-template-columns: 130px 1fr; padding: 10px 20px; border-bottom: var(--hairline) solid var(--edge); }
