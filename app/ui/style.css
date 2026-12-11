@@ -1250,6 +1250,21 @@ body.resizing { cursor: col-resize; user-select: none; }
 .invite-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .invite-actions button { font-size: 12px; padding: 4px 10px; }
 .invite-actions button.chosen { outline: 2px solid var(--accent); }
+/* The day of the invitation, to check before answering. */
+.invite-day { flex: 0 0 100%; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border)); }
+.invite-day[hidden] { display: none; }
+.inv-head { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.inv-say { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; }
+.inv-say .icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--accent); }
+.inv-say.busy .icon { color: var(--error); }
+.inv-head .link-btn { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.inv-allday { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 48px; }
+.inv-allday .ev-allday { max-width: 220px; }
+.inv-grid { position: relative; overflow: hidden; border-radius: var(--r-s); background: var(--card); }
+.inv-hour { position: absolute; left: 0; right: 0; padding: 1px 0 0 8px; border-top: var(--hairline) solid var(--edge); color: var(--muted); font-size: 10.5px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.inv-hour:first-child { border-top: 0; }
+.inv-col { position: absolute; inset: 0 6px 0 48px; }
+.ev.inv-own { background: color-mix(in srgb, var(--accent) 30%, var(--card)); border: 2px dashed var(--accent); color: var(--text); cursor: default; }
 
 .toast {
   position: fixed;
@@ -1541,16 +1556,25 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 .ev {
   position: absolute; z-index: 2; overflow: hidden; cursor: pointer;
-  padding: 3px 6px; border-radius: 7px; font-size: 12px; line-height: 1.3;
+  border-radius: 7px; font-size: 12px; line-height: 15px;
   background: color-mix(in srgb, var(--cal) 22%, var(--card));
   border: 1px solid color-mix(in srgb, var(--cal) 55%, transparent);
-  color: color-mix(in srgb, var(--cal) 35%, var(--text));
+  color: color-mix(in srgb, var(--cal) 12%, var(--text));
+  outline: 1.5px solid var(--card); /* the gap between one card and the one under it */
   transition: box-shadow .15s, transform .15s;
 }
 .ev:hover { box-shadow: var(--shadow-lift); z-index: 4; }
-.ev .t { font-weight: 600; display: flex; align-items: center; gap: 4px; }
-.ev .t .icon { width: 12px; height: 12px; flex-shrink: 0; }
-.ev .h { opacity: .8; font-variant-numeric: tabular-nums; }
+/* What does not fit goes into a second column, out of sight: the title comes first. */
+.ev .in { display: flex; flex-flow: column wrap; column-gap: 20px; max-height: 100%; padding: 2px 6px 3px; overflow: hidden; }
+.ev .t { width: 100%; font-weight: 600; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); }
+.ev .h { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; font-size: 11px; opacity: .8; overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ev .h .icon { width: 11px; height: 11px; flex-shrink: 0; }
+.ev .place { display: block; text-overflow: ellipsis; }
+.ev.short { border-radius: 5px; font-size: 11px; }
+.ev.short .in { padding: 0 6px; }
+.ev.short .t { display: block; line-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.ev.dragging .in { height: 100% !important; }
+.ev.draft { padding: 3px 6px; }
 .ev.tentative { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--cal) 14%, var(--card)) 0 6px, var(--card) 6px 12px); border-style: dashed; }
 .ev.selected { box-shadow: 0 0 0 2px var(--accent), var(--shadow-lift); z-index: 5; }
 .ev.draft { background: color-mix(in srgb, var(--accent) 30%, var(--card)); border: 1px solid var(--accent); color: var(--text); pointer-events: none; }
@@ -1744,7 +1768,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 #cal-series { z-index: 35; }
 
 /* ---------- "yours" in a shared calendar ---------- */
-.ev.others { background: transparent; border-style: dashed; border-color: color-mix(in srgb, var(--cal) 40%, transparent); color: var(--muted); opacity: .75; }
+.ev.others { background: var(--card); border-style: dashed; border-color: color-mix(in srgb, var(--cal) 40%, transparent); color: var(--muted); opacity: .75; }
 .ev.others .t { font-weight: 500; }
 .ev.maybe { background: color-mix(in srgb, var(--cal) 9%, var(--card)); border-style: dashed; }
 .mg-pill.others, .ag-ev.others { opacity: .5; }

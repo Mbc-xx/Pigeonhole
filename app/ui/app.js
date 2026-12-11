@@ -263,7 +263,39 @@ function icsDate(t) {
   const [y, m, d] = t.date.split("-").map(Number);
   if (!t.time) return { date: new Date(y, m - 1, d), allDay: true };
   const [hh, mm] = t.time.split(":").map(Number);
-  return { date: t.utc ? new Date(Date.UTC(y, m - 1, d, hh, mm)) : new Date(y, m - 1, d, hh, mm), allDay: false };
+  if (t.utc) return { date: new Date(Date.UTC(y, m - 1, d, hh, mm)), allDay: false };
+  const zoned = t.zone && zonedDate(y, m, d, hh, mm, t.zone);
+  return { date: zoned || new Date(y, m - 1, d, hh, mm), allDay: false, unknownZone: t.zone && !zoned ? t.zone : "" };
+}
+
+// Outlook writes time zones with the names Windows gives them.
+const WINDOWS_ZONES = {
+  "W. Europe Standard Time": "Europe/Berlin", "Romance Standard Time": "Europe/Paris", "Central Europe Standard Time": "Europe/Budapest", "Central European Standard Time": "Europe/Warsaw",
+  "GMT Standard Time": "Europe/London", "Greenwich Standard Time": "Atlantic/Reykjavik", "E. Europe Standard Time": "Europe/Chisinau", "GTB Standard Time": "Europe/Bucharest", "FLE Standard Time": "Europe/Kiev",
+  "Russian Standard Time": "Europe/Moscow", "Turkey Standard Time": "Europe/Istanbul", "Israel Standard Time": "Asia/Jerusalem", "Egypt Standard Time": "Africa/Cairo", "South Africa Standard Time": "Africa/Johannesburg",
+  "Arabian Standard Time": "Asia/Dubai", "Arab Standard Time": "Asia/Riyadh", "India Standard Time": "Asia/Kolkata", "SE Asia Standard Time": "Asia/Bangkok", "Singapore Standard Time": "Asia/Singapore",
+  "China Standard Time": "Asia/Shanghai", "Tokyo Standard Time": "Asia/Tokyo", "Korea Standard Time": "Asia/Seoul", "AUS Eastern Standard Time": "Australia/Sydney", "New Zealand Standard Time": "Pacific/Auckland",
+  "Eastern Standard Time": "America/New_York", "Central Standard Time": "America/Chicago", "Mountain Standard Time": "America/Denver", "Pacific Standard Time": "America/Los_Angeles",
+  "E. South America Standard Time": "America/Sao_Paulo", "Argentina Standard Time": "America/Argentina/Buenos_Aires",
+};
+
+/// The moment a clock in `zone` shows that time; null for a zone nobody knows.
+function zonedDate(y, m, d, hh, mm, zone) {
+  // Some programs put a path before the name: "/example.org/Europe/Rome".
+  const name = WINDOWS_ZONES[zone] || (zone.startsWith("/") ? zone.split("/").slice(-2).join("/") : zone);
+  let clock;
+  try {
+    clock = new Intl.DateTimeFormat("en-US", { timeZone: name, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  } catch (_) {
+    return null;
+  }
+  const wall = Date.UTC(y, m - 1, d, hh, mm);
+  const ahead = (t) => {
+    const p = Object.fromEntries(clock.formatToParts(t).map((x) => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - t;
+  };
+  // Twice: near a change of hour the first guess may fall on the other side.
+  return new Date(wall - ahead(wall - ahead(wall)));
 }
 
 function describeWhen(inv) {
@@ -274,7 +306,7 @@ function describeWhen(inv) {
   if (s.allDay) return day + " (all day)";
   const time = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const sameDay = e && e.date.toDateString() === s.date.toDateString();
-  return `${day}, ${time(s.date)}${e ? " – " + (sameDay ? time(e.date) : e.date.toLocaleString()) : ""}`;
+  return `${day}, ${time(s.date)}${e ? " – " + (sameDay ? time(e.date) : e.date.toLocaleString()) : ""}${s.unknownZone ? ` (organizer's time, ${s.unknownZone})` : ""}`;
 }
 
 function renderInvite(inv) {

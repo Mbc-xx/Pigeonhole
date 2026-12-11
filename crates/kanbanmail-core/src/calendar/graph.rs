@@ -227,9 +227,13 @@ fn when(input: &EventInput, value: &str) -> Value {
 }
 
 pub(crate) fn body(input: &EventInput, cal: &CalendarInfo, creating: bool, with_times: bool) -> Value {
+    // A place is short for Microsoft: a long link goes in the notes of a new event.
+    let place = place_with_link(input);
+    let link_in_notes = place.chars().count() > 255 && input.notes.is_some();
+    let place = if link_in_notes { input.location.trim() } else { &place };
     let mut b = json!({
         "subject": input.title,
-        "location": { "displayName": place_with_link(input) },
+        "location": { "displayName": place },
     });
     if with_times {
         b["isAllDay"] = json!(input.all_day);
@@ -237,6 +241,10 @@ pub(crate) fn body(input: &EventInput, cal: &CalendarInfo, creating: bool, with_
         b["end"] = when(input, &input.end);
     }
     if let Some(notes) = &input.notes {
+        let notes = match input.link.trim() {
+            link if link_in_notes && !notes.contains(link) => format!("{link}\n\n{notes}"),
+            _ => notes.clone(),
+        };
         b["body"] = json!({ "contentType": "text", "content": notes });
     }
     if let Some(people) = &input.attendees {
