@@ -1524,7 +1524,12 @@ body.resizing { cursor: col-resize; user-select: none; }
 .mg-more { font-size: 11px; color: var(--muted); padding-left: 4px; }
 
 /* ---------- search ---------- */
-.cal-search { flex: 0 1 240px; min-width: 140px; }
+/* The toolbar keeps one line: the search field and then the title give way. */
+.cal-toolbar > * { flex-shrink: 0; }
+.cal-toolbar button { white-space: nowrap; }
+.cal-toolbar h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+.cal-toolbar .cal-search { flex: 0 1 220px; min-width: 110px; }
+.ag-ev.cs-ev { grid-template-columns: minmax(150px, max-content) 12px 1fr auto; }
 .cs-head { padding: 10px 20px 4px; color: var(--muted); font-size: 13px; }
 .cs-ev .h { white-space: nowrap; }
 .cs-ev .snip { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch; }
