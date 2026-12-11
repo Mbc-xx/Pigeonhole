@@ -165,6 +165,7 @@ async function openBoard({ fromCache = false, retry = false } = {}) {
       }
       return;
     }
+    prepareLogin(await invoke("get_status").catch(() => ({})));
     show("login");
     showLoginError("Could not open the board: " + e);
   }

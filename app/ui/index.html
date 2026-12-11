@@ -63,38 +63,73 @@
     <symbol id="i-envelope-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10l9 6 9-6"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></symbol>
     <symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    <symbol id="i-google" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.6 6.6A8.5 8.5 0 1 0 20.5 12H12.5"/></symbol>
+    <symbol id="i-microsoft" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5 1.2 3.9 3.9 0 0 1-.4 7.76z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></symbol>
+    <symbol id="i-forward-step" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></symbol>
     <symbol id="i-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M15 4l5 5-9 9H7l-3-3z"/></symbol>
   </svg>
   <!-- First run: account details -->
   <section id="login" class="screen" hidden>
-    <form id="login-form" class="login-card">
-      <h1>Pigeonhole</h1>
-      <p id="login-intro" class="muted">Connect your mailbox. The password is stored in the system keychain.</p>
-      <div id="login-providers" class="login-providers" role="group" aria-label="Mail service">
-        <button type="button" data-provider="other">IMAP</button>
-        <button type="button" data-provider="icloud">iCloud</button>
-        <button type="button" data-provider="gmail">Gmail</button>
-        <button type="button" data-provider="microsoft">Microsoft</button>
+    <aside class="login-side">
+      <div class="login-brand"><img src="pigeonhole.svg" alt=""><div><b>Pigeonhole</b><span>Your mailbox as a board</span></div></div>
+      <div class="login-demo" aria-hidden="true">
+        <div class="ld-col"><div class="ld-head">Inbox <span>2</span></div><div class="ld-card"><b>Emma Clarke</b><span>Budget slides</span></div><div class="ld-card"><b>Sofia Russo</b><span>Dinner on Friday?</span></div></div>
+        <div class="ld-col"><div class="ld-head">Todo <span>2</span></div><div class="ld-card"><b>Mark Lewis</b><span>NDA to sign</span></div><div class="ld-card moving"><b>Liam O’Connor</b><span>Contract draft v3</span></div></div>
+        <div class="ld-col"><div class="ld-head">Waiting <span>1</span></div><div class="ld-card"><b>Daniel Park</b><span>Signed quote</span></div></div>
       </div>
-      <p id="login-help" class="muted small" hidden></p>
-      <button id="login-help-link" type="button" class="link-button" hidden></button>
-      <label>Email address
-        <input id="login-email" type="email" autocomplete="username" required>
-      </label>
-      <label id="login-server-row">IMAP server (port 993, SSL/TLS)
-        <input id="login-server" type="text" placeholder="mail.yourdomain.com" required>
-      </label>
-      <label id="login-username-row" hidden>iCloud address (only with a custom domain)
-        <input id="login-username" type="text" autocomplete="off" placeholder="name@icloud.com">
-      </label>
-      <label id="login-password-row"><span id="login-password-label">Password</span>
-        <input id="login-password" type="password" autocomplete="current-password" required>
-      </label>
-      <p id="login-error" class="error" hidden></p>
-      <button id="login-submit" type="submit" class="primary">Connect</button>
-      <button id="login-oauth" type="button" hidden></button>
-      <button id="login-cancel" type="button" hidden>Cancel</button>
-    </form>
+      <p>Columns are real folders. Move a card and the email moves on the server, so your phone shows the same.</p>
+    </aside>
+    <div class="login-main">
+      <div class="login-step">
+        <button id="login-back" type="button" class="login-back" hidden><svg class="icon"><use href="#i-back"/></svg>Back</button>
+        <button id="login-cancel" type="button" class="login-back" hidden><svg class="icon"><use href="#i-back"/></svg>Back to the board</button>
+        <h1 id="login-title">Connect your mailbox</h1>
+        <p id="login-intro" class="login-lead"></p>
+        <div id="login-error" class="login-error" role="alert" hidden></div>
+        <div id="login-providers" class="login-providers" role="group" aria-label="Mail provider">
+          <button type="button" data-provider="other"><svg class="icon"><use href="#i-server"/></svg><span><b>IMAP provider</b><small>your own server or any other</small></span><svg class="icon"><use href="#i-forward-step"/></svg></button>
+          <button type="button" data-provider="gmail"><svg class="icon"><use href="#i-google"/></svg><span><b>Google</b><small>Gmail and Workspace</small></span><svg class="icon"><use href="#i-forward-step"/></svg></button>
+          <button type="button" data-provider="microsoft"><svg class="icon"><use href="#i-microsoft"/></svg><span><b>Microsoft</b><small>365 and Outlook.com</small></span><svg class="icon"><use href="#i-forward-step"/></svg></button>
+          <button type="button" data-provider="icloud"><svg class="icon"><use href="#i-cloud"/></svg><span><b>iCloud</b><small>icloud.com, me.com, mac.com</small></span><svg class="icon"><use href="#i-forward-step"/></svg></button>
+        </div>
+        <form id="login-form" hidden>
+          <p id="login-help" class="login-lead" hidden></p>
+          <ol id="login-how" class="login-how" hidden>
+            <li><button id="login-help-link" type="button" class="link-button"></button> and sign in.</li>
+            <li id="login-how-make"></li>
+            <li>Paste it here.</li>
+          </ol>
+          <label id="login-email-row" class="login-field"><span id="login-email-label">Email address</span>
+            <span class="login-in"><input id="login-email" type="email" placeholder="you@example.com" autocomplete="username" required></span>
+            <small id="login-email-hint" hidden></small>
+          </label>
+          <p id="login-suggest" class="login-suggest" hidden></p>
+          <label id="login-password-row" class="login-field"><span id="login-password-label">Password</span>
+            <span class="login-in eye"><input id="login-password" type="password" autocomplete="current-password" required><button id="login-eye" type="button" aria-pressed="false" aria-label="Show the password">Show</button></span>
+          </label>
+          <label id="login-server-row" class="login-field">Incoming mail server
+            <span class="login-in"><input id="login-server" type="text" placeholder="mail.yourdomain.com" autocapitalize="off" spellcheck="false" required></span>
+            <small id="login-server-hint">The IMAP server of your provider (port 993, SSL/TLS).</small>
+          </label>
+          <details id="login-more" class="login-more">
+            <summary id="login-more-title"></summary>
+            <label class="login-field"><span id="login-username-label"></span>
+              <span class="login-in"><input id="login-username" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></span>
+              <small id="login-username-hint"></small>
+            </label>
+          </details>
+          <button id="login-submit" type="submit" class="primary login-go">Connect</button>
+          <button id="login-oauth" type="button" class="primary login-go" hidden></button>
+          <button id="login-oauth-cancel" type="button" class="link-button login-center" hidden>Cancel</button>
+          <p id="login-keep" class="login-keep"><svg class="icon"><use href="#i-lock"/></svg><span id="login-keep-text"></span></p>
+          <p id="login-alt" class="login-alt" hidden>Browser not working for you? <button id="login-app-password" type="button" class="link-button">Use an app password</button></p>
+        </form>
+      </div>
+    </div>
   </section>
 
   <!-- Board -->
