@@ -125,16 +125,91 @@ test("an event at odd minutes, such as 10:00–10:25, can be saved", async () =>
   assert.match(String(end), /10:25/);
 });
 
-test("a short event before work keeps its minimum height and is set beside the next, not over it", async () => {
-  const day = nextWorkday();
-  const app = await openApp({ handlers: fakeCalendar(day, [["s1", "[M] Quick check", 7, 7 + 5 / 60], ["s2", "[M] Early call", 7 + 5 / 60, 8]]) });
+/// Opens the calendar on the week of `title`; returns where events are drawn.
+async function openWeekOf(app, title) {
   await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.run(`local.set("cal-view", "week")`);
   app.$("nav-calendar").click();
   await wait(20);
-  app.run(`document.querySelector('[data-view="day"]')?.click()`);
-  await app.until(() => app.get(`[...document.querySelectorAll(".tg-col .ev")].some((b) => b.textContent.includes("Quick check"))`) || (app.$("cal-next").click(), false), "the day with the early events");
-  const lefts = app.get(`["Quick check", "Early call"].map((t) => [...document.querySelectorAll(".tg-col .ev")].find((b) => b.textContent.includes(t)).style.left)`);
-  assert.notEqual(lefts[0], lefts[1], "side by side");
+  const find = (t) => `[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)}))`;
+  await app.until(() => app.get(`!!${find(title)}`) || (app.$("cal-next").click(), false), title);
+  return (t) => app.get(`(() => { const b = ${find(t)}; const n = (v) => Number(/([\\d.]+) \\* \\(/.exec(v)[1]); return { x: n(b.style.left), w: n(b.style.width), top: parseFloat(b.style.top), height: parseFloat(b.style.height), room: parseFloat(b.querySelector(".in").style.height) }; })()`);
+}
+
+test("a short event before work keeps its minimum height and the next starts under it, both in full width", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["s1", "[M] Quick check", 7, 7 + 5 / 60], ["s2", "[M] Early call", 7 + 5 / 60, 8]]) });
+  const at = await openWeekOf(app, "Quick check");
+  const [a, b] = [at("Quick check"), at("Early call")];
+  assert.deepEqual([a.x, a.w, b.x, b.w], [0, 1, 0, 1]);
+  assert.ok(a.height >= 15 && b.top >= a.top + a.height, "one under the other");
+});
+
+test("overlapping events lie on each other like cards; only titles that would be covered are side by side", async () => {
+  const app = await openApp({
+    handlers: fakeCalendar(nextWorkday(), [
+      ["l", "[M] Long one", 15, 20], ["p", "[M] Parallel", 15.1, 16], ["q", "[M] On top", 17, 18], ["r", "[M] Alone", 21, 22],
+    ]),
+  });
+  const at = await openWeekOf(app, "Long one");
+  const [long, parallel, top, alone] = ["Long one", "Parallel", "On top", "Alone"].map(at);
+  assert.deepEqual([long.x, long.w, parallel.x, parallel.w], [0, 0.5, 0.5, 0.5], "nearly the same start");
+  assert.deepEqual([top.x, top.w], [0.1, 0.9], "on the long one, wide");
+  assert.deepEqual([alone.x, alone.w], [0, 1]);
+  assert.ok(long.room < top.top - long.top, "the title of the one below stays clear of the one above");
+});
+
+test("an invitation shows its day before answering, and is added with the organizer's link", async () => {
+  const day = nextWorkday();
+  const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  const LINK = "https://teams.microsoft.com/l/meetup-join/abc";
+  const invite = (from, to) => ({ method: "REQUEST", uid: "new@example.com", summary: "Project kick-off", location: "Riunione di Microsoft Teams", description: "Agenda", meet_url: LINK, meet_kind: "teams", start: { date: iso, time: from, utc: false, zone: "" }, end: { date: iso, time: to, utc: false, zone: "" }, organizer: "ann@acme.example", organizer_name: "Ann", ics: "" });
+  const saved = [];
+  const app = await openApp({
+    handlers: {
+      ...fakeCalendar(day),
+      // A calendar that could make Teams meetings of its own.
+      calendar_cached: () => {
+        const snap = fakeCalendar(day).calendar_cached();
+        snap.calendars[0].meet = "teams";
+        return snap;
+      },
+      calendar_save_event: (a) => void saved.push(a),
+    },
+  });
+  const show = async (inv) => {
+    app.run(`renderInvite(${JSON.stringify(inv)})`);
+    await wait(30);
+  };
+  await show(invite("10:30", "11:00"));
+  assert.ok(!app.$("invite-day").hidden);
+  assert.match(app.$("invite-day").textContent, /At the same time: \[M\] Offer review, 10:00 – 11:00/);
+  assert.match(app.get(`document.querySelector("#invite-day .inv-own").textContent`), /Project kick-off/);
+  assert.ok(!/Supplier call/.test(app.$("invite-day").textContent), "others' events stay out");
+  await show(invite("12:00", "13:00"));
+  assert.match(app.$("invite-day").textContent, /You are free at that time/);
+
+  app.$("invite-add").click();
+  await wait(30);
+  assert.equal(app.$("ev-link").value, LINK);
+  app.run(`document.getElementById("ev-form").requestSubmit()`);
+  await app.until(() => saved.length, "the event saved");
+  const { meet, link, location, notes, ical_uid } = saved[0].input;
+  assert.deepEqual([meet, link, location, notes, ical_uid], ["link", LINK, "Riunione di Microsoft Teams", "Agenda", "new@example.com"]);
+
+  await show({ ...invite("10:30", "11:00"), method: "CANCEL" });
+  assert.ok(app.$("invite-day").hidden, "nothing to answer");
+  await show(null);
+  assert.ok(app.$("invite-day").hidden);
+});
+
+test("an invitation's time is read in the organizer's time zone", async () => {
+  const app = await openApp();
+  const at = (zone) => app.run(`icsDate({ date: "2026-07-01", time: "09:00", utc: false, zone: ${JSON.stringify(zone)} }).date.toISOString()`);
+  assert.equal(at("America/New_York"), "2026-07-01T13:00:00.000Z");
+  assert.equal(at("Eastern Standard Time"), "2026-07-01T13:00:00.000Z");
+  assert.equal(at("/example.org/Europe/Rome"), "2026-07-01T07:00:00.000Z");
+  assert.equal(app.run(`icsDate({ date: "2026-07-01", time: "09:00", utc: false, zone: "Odd Time" }).unknownZone`), "Odd Time");
+  assert.match(app.run(`describeWhen({ start: { date: "2026-07-01", time: "09:00", zone: "Odd Time" } })`), /organizer's time, Odd Time/);
 });
 
 test("the search finds events by their title or their description, without minding accents, and leaves out others' events", async () => {

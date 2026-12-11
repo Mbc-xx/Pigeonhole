@@ -519,7 +519,8 @@ pub struct Fetched {
 pub fn find_meeting(location: &str, notes: &str) -> (String, String) {
     let links = |text: &str| -> Vec<String> {
         text.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '(' | ')' | '[' | ']'))
-            .filter(|w| w.starts_with("https://"))
+            // Teams writes the organizer's options page beside the meeting.
+            .filter(|w| w.starts_with("https://") && !w.contains("/meetingOptions"))
             .map(|w| w.trim_end_matches(['.', ',', ';']).to_string())
             .collect()
     };

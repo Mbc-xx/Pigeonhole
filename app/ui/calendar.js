@@ -93,8 +93,8 @@
     const i = involvement(e);
     return i === "mine" || (withMaybe && i === "maybe");
   };
-  const visible = () =>
-    C.events.filter((e) => {
+  const visible = (list = C.events) =>
+    list.filter((e) => {
       const c = calOf(e);
       if (!c || pref(c).hidden) return false;
       return !(involvement(e) === "others" && (pref(c).rule?.others || "hide") === "hide");
@@ -123,6 +123,8 @@
     found.all = null;
     // The calendar beside the email follows, unless it is under the user's hands.
     if ($("avail") && !$("avail").hidden && connected()) panelBusy() ? (avail.stale = true) : renderAvail();
+    // So does the day of the invitation being read.
+    if (readerInvite && !$("invite-day").hidden) paintInviteDay(readerInvite);
   }
 
   async function loadCached(range = rangeOf()) {
@@ -440,38 +442,77 @@
     renderGrid(main);
   }
 
-  /// Side-by-side columns for events that overlap. `endOf` gives where an event
-  /// ends as drawn: a short one keeps a minimum height and may reach the next.
-  function layout(list, endOf = (e) => +e.e) {
-    const sorted = [...list].sort((a, b) => a.s - b.s || b.e - a.e);
-    const out = new Map();
-    let cluster = [];
-    let clusterEnd = 0;
-    const flush = () => {
-      const cols = [];
-      for (const e of cluster) {
-        let i = cols.findIndex((end) => end <= e.s);
-        if (i < 0) i = cols.push(0) - 1;
-        cols[i] = endOf(e);
-        out.set(e, { col: i });
-      }
-      for (const e of cluster) out.get(e).cols = cols.length;
-      cluster = [];
-    };
-    for (const e of sorted) {
-      if (cluster.length && e.s >= clusterEnd) flush();
-      cluster.push(e);
-      clusterEnd = Math.max(clusterEnd, endOf(e));
+  const TITLE_LINE = 15; // px of a line of an event's title
+
+  /// Where the timed events of day `d` are drawn, like cards: one that starts later
+  /// lies on the earlier ones, a little further right, so each title keeps its width.
+  /// Only those that would cover each other's title are side by side. `sc` gives the
+  /// height of a minute; only the part between minutes `min` and `max` is drawn.
+  /// Each spot is { e, x, w (shares of the width), top, height, room (px before the
+  /// next event on top of it) }, in the order they go on the page.
+  function placeEvents(list, d, sc, [min, max] = [0, 24 * 60]) {
+    const spots = [...list]
+      .sort((a, b) => a.s - b.s || b.e - a.e)
+      .map((e) => {
+        const s = Math.max(min, e.s < d ? 0 : minutes(e.s));
+        const en = Math.min(max, e.e >= addDays(d, 1) ? 24 * 60 : minutes(e.e));
+        return { e, from: sc.y(s), to: sc.y(en) };
+      });
+    const meet = (p, q) => p.e.s < q.e.e && q.e.s < p.e.e;
+    const across = (p, q) => p.x < q.x + q.w - 0.001 && q.x < p.x + p.w - 0.001;
+    const rows = [];
+    for (const p of spots) {
+      const row = rows.find((r) => p.from - r[0].from < TITLE_LINE && r.some((q) => meet(p, q)));
+      row ? row.push(p) : rows.push([p]);
     }
-    flush();
-    return out;
+    const placed = [];
+    for (const row of rows) {
+      const under = placed.filter((q) => row.some((p) => meet(p, q)));
+      const x = under.length ? Math.min(0.6, Math.max(...under.map((q) => q.x)) + 0.1) : 0;
+      row.forEach((p, i) => Object.assign(p, { x: x + ((1 - x) / row.length) * i, w: (1 - x) / row.length }));
+      placed.push(...row);
+    }
+    // A short one is drawn taller than its time: the next starts a few pixels lower.
+    spots.forEach((p, i) => {
+      p.top = p.from + 1;
+      for (const q of spots.slice(0, i)) if (!meet(p, q) && across(p, q)) p.top = Math.max(p.top, q.top + q.height + 1);
+      p.height = Math.max(p.to - 1, p.top + TITLE_LINE) - p.top;
+    });
+    spots.forEach((p, i) => {
+      p.room = p.height;
+      for (const q of spots.slice(i + 1)) if (meet(p, q) && across(p, q)) p.room = Math.min(p.room, Math.max(TITLE_LINE, q.top - p.top - 1));
+    });
+    return spots;
   }
 
-  /// The end of an event as drawn on day `d` with scale `sc`, at least `least` px tall.
-  const drawnEnd = (d, sc, least) => (e) => {
-    const s = e.s < d ? 0 : minutes(e.s);
-    return Math.max(+e.e, +d + sc.min(sc.y(s) + least + 2) * 60000);
-  };
+  /// An event's card on a day: its title first, its time if there is room left.
+  function eventBox({ e, x, w, top, height, room }, free = FREE_EDGE) {
+    const c = calOf(e);
+    const box = tag(el("div", evClass(e, "ev") + (room < 24 ? " short" : "")), e);
+    box.style.setProperty("--cal", colorOf(c));
+    const width = `(100% - min(${free}px, 15%))`;
+    box.style.top = top + "px";
+    box.style.height = height + "px";
+    box.style.left = `calc(${width} * ${x} + 2px)`;
+    box.style.width = `calc(${width} * ${w} - 4px)`;
+    const inner = el("div", "in");
+    inner.style.height = room + "px";
+    inner.style.setProperty("--lines", Math.max(1, Math.floor((room - 6) / TITLE_LINE)));
+    const t = el("div", "t");
+    t.append(el("span", null, e.title));
+    inner.append(t);
+    if (room >= 24) {
+      const h = el("div", "h");
+      h.append(el("span", null, `${hm(e.s)} – ${hm(e.e)}`));
+      if (e.meet_url) h.append(icon("video"));
+      if (e.series) h.append(icon("repeat"));
+      inner.append(h);
+      if (e.location) inner.append(el("div", "h place", e.location));
+    }
+    box.append(inner);
+    box.title = `${e.title}\n${hm(e.s)} – ${hm(e.e)} · ${c?.name || ""} (${serviceOf(e.conn)})`;
+    return box;
+  }
 
   const workMinutes = () => {
     const [fh, fm] = (C.settings?.work_from || "09:00").split(":").map(Number);
@@ -591,28 +632,11 @@
       }
       // Events crossing midnight show their part of the day.
       const dayEvents = list.filter((e) => !e.all_day && e.s < addDays(d, 1) && e.e > d);
-      const pos = layout(dayEvents, drawnEnd(d, sc, 18));
-      for (const e of dayEvents) {
-        const p = pos.get(e);
+      for (const spot of placeEvents(dayEvents, d, sc)) {
+        const { e } = spot;
         const c = calOf(e);
-        const box = tag(el("div", evClass(e, "ev") + (ui.selected === e ? " selected" : "")), e);
-        box.style.setProperty("--cal", colorOf(c));
-        const s = e.s < d ? 0 : minutes(e.s);
-        const en = e.e >= addDays(d, 1) ? 24 * 60 : minutes(e.e);
-        const top = sc.y(s);
-        const h = Math.max(18, sc.y(en) - top - 2);
-        box.style.top = top + 1 + "px";
-        box.style.height = h + "px";
-        box.style.left = `calc((100% - min(${FREE_EDGE}px, 15%)) * ${p.col / p.cols} + 2px)`;
-        box.style.width = `calc((100% - min(${FREE_EDGE}px, 15%)) / ${p.cols} - 4px)`;
-        const t = el("div", "t");
-        if (e.meet_url) t.append(icon("video"));
-        if (e.series) t.append(icon("repeat"));
-        t.append(el("span", null, e.title));
-        box.append(t);
-        if (h > 30) box.append(el("div", "h", `${hm(e.s)} – ${hm(e.e)}`));
-        if (h > 50 && e.location) box.append(el("div", "h", e.location));
-        box.title = `${e.title}\n${hm(e.s)} – ${hm(e.e)} · ${c?.name || ""} (${serviceOf(e.conn)})`;
+        const box = eventBox(spot);
+        if (ui.selected === e) box.classList.add("selected");
         const canMove = c && !c.read_only && sameDay(e.s, d) && sameDay(e.s, new Date(+e.e - 1));
         if (canMove) {
           const grip = el("div", "grip");
@@ -723,7 +747,7 @@
         const r1 = cols[ci].getBoundingClientRect();
         box.style.transform = `translate(${r1.left - r0.left}px, ${sc.y(Math.max(0, Math.min(24 * 60, from + dy))) - sc.y(from)}px)`;
       }
-      const h = box.querySelector(".h");
+      const h = box.querySelector(".h span");
       if (h) h.textContent = `${hm(to.s)} – ${hm(to.e)}`;
     };
     const up = () => {
@@ -1365,7 +1389,7 @@
     draft.cal = keyOf(c);
     draft.guests = (src.attendees || []).filter((a) => !a.me).map((a) => ({ name: a.name, email: a.email }));
     draft.link = src.meet_url || "";
-    const own = src.meet_url && ((c.meet === "teams" && src.meet_kind === "teams") || (c.meet === "meet" && src.meet_kind === "meet"));
+    const own = src.meet_url && !invite && ((c.meet === "teams" && src.meet_kind === "teams") || (c.meet === "meet" && src.meet_kind === "meet"));
     draft.meet = !src.meet_url ? (values.meet && c.meet ? values.meet : "none") : own ? "auto" : "link";
     draft.orig = { notes: src.notes || "", guests: JSON.stringify(draft.guests), link: draft.link, meet: draft.meet, cal: draft.cal, title: src.title, location: src.location || "" };
     $("ev-heading").textContent = e ? "Edit event" : invite ? "Add the invitation" : "New event";
@@ -1586,7 +1610,7 @@
       // Only what changed, so the service keeps what it wrote (a Teams invitation, say).
       notes: !editing || moved || notes !== draft.orig.notes ? notes : null,
       attendees: !editing || moved || guestsChanged ? draft.guests : null,
-      meet: draft.meet === "link" && link === draft.orig.link && draft.orig.meet === "link" && !moved ? "keep" : draft.meet,
+      meet: editing && draft.meet === "link" && link === draft.orig.link && draft.orig.meet === "link" && !moved ? "keep" : draft.meet,
       link: draft.meet === "link" ? link : "",
       repeat: editing ? "" : $("ev-repeat").value,
       ical_uid: invite?.uid || null,
@@ -1930,27 +1954,10 @@
       line.style.top = sc.y(minutes(now)) + "px";
       col.append(past, line);
     }
-    const pos = layout(timed, drawnEnd(d, sc, 16));
-    for (const e of timed) {
-      const p = pos.get(e);
+    for (const spot of placeEvents(timed, d, sc)) {
+      const { e } = spot;
       const c = calOf(e);
-      const box = tag(el("div", evClass(e, "ev")), e);
-      box.style.setProperty("--cal", colorOf(c));
-      const s = e.s < d ? 0 : minutes(e.s);
-      const en = e.e >= addDays(d, 1) ? 24 * 60 : minutes(e.e);
-      const top = sc.y(s);
-      const h = Math.max(16, sc.y(en) - top - 2);
-      box.style.top = top + 1 + "px";
-      box.style.height = h + "px";
-      box.style.left = `calc((100% - min(${FREE_EDGE}px, 15%)) * ${p.col / p.cols} + 2px)`;
-      box.style.width = `calc((100% - min(${FREE_EDGE}px, 15%)) / ${p.cols} - 4px)`;
-      const t = el("div", "t");
-      if (e.meet_url) t.append(icon("video"));
-      if (e.series) t.append(icon("repeat"));
-      t.append(el("span", null, e.title));
-      box.append(t);
-      if (h > 30) box.append(el("div", "h", `${hm(e.s)} – ${hm(e.e)}`));
-      box.title = `${e.title}\n${hm(e.s)} – ${hm(e.e)} · ${c?.name || ""} (${serviceOf(e.conn)})`;
+      const box = eventBox(spot);
       const canMove = c && !c.read_only && sameDay(e.s, d) && sameDay(e.s, new Date(+e.e - 1));
       if (canMove) {
         const grip = el("div", "grip");
@@ -2298,6 +2305,7 @@
     const box = $("invite-cal");
     box.hidden = true;
     box.replaceChildren();
+    $("invite-day").hidden = true;
     if (!inv || !inv.uid || inv.method === "REPLY") return;
     if (!C.settings) await loadSettings().catch(() => {});
     if (!connected() || readerInvite !== inv) return;
@@ -2305,6 +2313,91 @@
     if (readerInvite !== inv) return;
     inv.inCalendar = found.map(norm);
     paintInvite(inv);
+    await paintInviteDay(inv);
+    // What is shown is the copy on this computer: an old one is brought up to date.
+    const v = inviteValues(inv);
+    if (v && inv.method !== "CANCEL" && Date.now() - C.lastSync > 2 * 60 * 1000) sync([startOfDay(v.s), addDays(startOfDay(v.s), 1)]).then(() => readerInvite === inv && paintInviteDay(inv));
+  }
+
+  /// The day of an invitation, around its time: what else is on, before answering.
+  async function paintInviteDay(inv) {
+    const v = inv.method === "CANCEL" ? null : inviteValues(inv);
+    if (!v || !connected()) return;
+    const d = startOfDay(v.s);
+    const snap = await invoke("calendar_cached", { from: secs(d), to: secs(addDays(d, 1)) }).catch(() => null);
+    if (!snap || readerInvite !== inv) return;
+    if (!C.calendars.length) C.calendars = snap.calendars;
+    const others = visible(snap.events.map(norm)).filter((e) => e.ical_uid !== inv.uid && e.s < addDays(d, 1) && e.e > d);
+    const timed = others.filter((e) => !e.all_day);
+    const box = $("invite-day");
+    box.replaceChildren();
+
+    const head = el("div", "inv-head");
+    const clash = timed.filter((e) => busyFor(e) && e.s < v.e && e.e > v.s);
+    const nth = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+    const say = C.lastSync || C.synced || snap.synced
+      ? v.all_day
+        ? timed.length ? `${nth(timed.length, "event")} on that day` : "Nothing else on that day"
+        : clash.length
+          ? `At the same time: ${clash[0].title}, ${hm(clash[0].s)} – ${hm(clash[0].e)}${clash.length > 1 ? ` and ${clash.length - 1} more` : ""}`
+          : "You are free at that time"
+      : "Reading your calendar…";
+    const status = el("span", "inv-say" + (!v.all_day && clash.length ? " busy" : ""));
+    status.append(icon(!v.all_day && clash.length ? "alert" : "calendar"), el("span", null, say));
+    const open = el("button", "link-btn", "Open that day");
+    open.type = "button";
+    open.onclick = async () => {
+      closeReader();
+      ui.cursor = d;
+      ui.view = "day";
+      await openCalendar();
+    };
+    head.append(status, open);
+    box.append(head);
+    if (C.errors.length) box.append(el("div", "muted small", "Your calendar could not be updated: this may be out of date."));
+
+    const allDay = others.filter((e) => e.all_day);
+    if (allDay.length) {
+      const row = el("div", "inv-allday");
+      for (const e of allDay) {
+        const p = tag(el("div", evClass(e, "ev-allday"), e.title), e);
+        p.style.setProperty("--cal", colorOf(calOf(e)));
+        p.onclick = (ev) => openPeek(e, ev.currentTarget);
+        row.append(p);
+      }
+      box.append(row);
+    }
+
+    // From about an hour and a half before to as much after; the working hours for a whole day.
+    const [workFrom, workTo] = workMinutes();
+    const start = v.all_day ? workFrom : minutes(v.s);
+    const end = v.all_day ? workTo : v.e >= addDays(d, 1) ? 24 * 60 : minutes(v.e);
+    const min = v.all_day ? start : Math.max(0, Math.floor((start - 90) / 60) * 60);
+    const max = v.all_day ? end : Math.min(24 * 60, Math.ceil((end + 90) / 60) * 60);
+    const px = Math.max(22, Math.min(40, 260 / ((max - min) / 60))) / 60;
+    const sc = { y: (m) => (m - min) * px };
+    const grid = el("div", "inv-grid");
+    grid.style.height = sc.y(max) + "px";
+    for (let m = min; m < max; m += 60) {
+      const line = el("div", "inv-hour", `${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
+      line.style.top = sc.y(m) + "px";
+      grid.append(line);
+    }
+    const col = el("div", "inv-col");
+    const own = { title: inv.summary || "This invitation", s: v.s, e: v.e, own: true };
+    const shown = timed.filter((e) => e.e > +d + min * 60000 && e.s < +d + max * 60000);
+    for (const spot of placeEvents(v.all_day ? shown : [...shown, own], d, sc, [min, max])) {
+      const b = spot.e.own ? eventBox({ ...spot, e: { ...own, conn: "", attendees: [] } }, 0) : eventBox(spot, 0);
+      if (spot.e.own) {
+        b.classList.add("inv-own");
+        b.title = `This invitation\n${hm(v.s)} – ${hm(v.e)}`;
+        boxEvent.delete(b);
+      } else b.onclick = () => openPeek(spot.e, b);
+      col.append(b);
+    }
+    grid.append(col);
+    box.append(grid);
+    box.hidden = false;
   }
   function paintInvite(inv) {
     const box = $("invite-cal");
@@ -2328,19 +2421,17 @@
 
   /// The invitation's details, for a new event.
   function inviteValues(inv) {
-    const t = (x) => {
-      if (!x?.date) return null;
-      const [y, m, d] = x.date.split("-").map(Number);
-      if (!x.time) return { d: new Date(y, m - 1, d), all: true };
-      const [hh, mm] = x.time.split(":").map(Number);
-      return { d: x.utc ? new Date(Date.UTC(y, m - 1, d, hh, mm)) : new Date(y, m - 1, d, hh, mm), all: false };
-    };
-    const s = t(inv.start);
-    if (!s) return null;
-    const e = t(inv.end) || { d: s.all ? addDays(s.d, 1) : new Date(+s.d + 3600000) };
+    const start = icsDate(inv.start);
+    if (!start) return null;
+    const s = { d: start.date, all: start.allDay };
+    const end = icsDate(inv.end)?.date;
+    const e = { d: end > s.d ? end : s.all ? addDays(s.d, 1) : new Date(+s.d + 3600000) };
     return {
       title: inv.summary || "Calendar event",
       location: inv.location || "",
+      notes: inv.description || "",
+      meet_url: inv.meet_url || "",
+      meet_kind: inv.meet_kind || "",
       all_day: s.all,
       s: s.d,
       e: e.d,

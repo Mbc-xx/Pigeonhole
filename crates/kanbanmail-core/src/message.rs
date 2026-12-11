@@ -161,6 +161,9 @@ pub struct IcsTime {
     /// "10:00", absent for all-day events.
     pub time: Option<String>,
     pub utc: bool,
+    /// The time zone the time is in, as the organizer's program names it; empty when
+    /// `utc` or not said.
+    pub zone: String,
 }
 
 /// The main event of a calendar invitation (text/calendar part).
@@ -171,6 +174,10 @@ pub struct Invite {
     pub uid: String,
     pub summary: String,
     pub location: String,
+    pub description: String,
+    /// The video meeting's link and its service ("teams", "meet"…), if there is one.
+    pub meet_url: String,
+    pub meet_kind: String,
     pub start: IcsTime,
     pub end: Option<IcsTime>,
     pub organizer: String,
@@ -445,6 +452,10 @@ pub fn parse_view(raw: &[u8]) -> MessageView {
     };
     let unsubscribe =
         header("List-Unsubscribe").and_then(|h| parse_unsubscribe(&h, header("List-Unsubscribe-Post").as_deref()));
+    let invite = find_invite(&m).map(|mut inv| {
+        meeting_in_email(&mut inv, &[raw_html.as_deref(), text.as_deref()]);
+        inv
+    });
     MessageView {
         unsubscribe,
         removed: removed_attachments(&m),
@@ -466,7 +477,7 @@ pub fn parse_view(raw: &[u8]) -> MessageView {
         html_main,
         has_remote_content: html.as_deref().is_some_and(has_remote_content),
         attachments: list_attachments(&m, raw_html.as_deref()),
-        invite: find_invite(&m),
+        invite,
         draft_format: header(crate::smtp::DRAFT_FORMAT_HEADER),
         html,
     }
@@ -839,16 +850,17 @@ fn ics_time(params: &str, value: &str) -> IcsTime {
     if params.to_ascii_uppercase().contains("VALUE=DATE") && !v.contains('T') || v.len() == 8 {
         return IcsTime {
             date: date(v),
-            time: None,
-            utc: false,
+            ..Default::default()
         };
     }
     let (d, t) = v.split_once('T').unwrap_or((v, ""));
     let time = (t.len() >= 4).then(|| format!("{}:{}", &t[0..2], &t[2..4]));
+    let utc = t.ends_with('Z');
     IcsTime {
         date: date(d),
         time,
-        utc: t.ends_with('Z'),
+        utc,
+        zone: ics_param(params, "TZID").filter(|_| !utc).unwrap_or_default(),
     }
 }
 
@@ -860,6 +872,10 @@ pub fn parse_ics(ics: &str) -> Option<Invite> {
     };
     let mut in_event = false;
     let mut seen_event = false;
+    // Inside an event's own parts, such as an alarm, which has a description too.
+    let mut inside = 0;
+    // Where the meeting's link is said outright, the best place first.
+    let (mut conference, mut page, mut rich) = (String::new(), String::new(), String::new());
     for line in ics_lines(ics) {
         let Some((name, params, value)) = ics_property(&line) else {
             continue;
@@ -867,6 +883,9 @@ pub fn parse_ics(ics: &str) -> Option<Invite> {
         match (name.as_str(), in_event) {
             ("METHOD", false) => inv.method = value.trim().to_ascii_uppercase(),
             ("BEGIN", _) if value.eq_ignore_ascii_case("VEVENT") && !seen_event => in_event = true,
+            ("BEGIN", true) => inside += 1,
+            ("END", true) if inside > 0 => inside -= 1,
+            (_, true) if inside > 0 => {}
             ("END", true) if value.eq_ignore_ascii_case("VEVENT") => {
                 in_event = false;
                 seen_event = true;
@@ -874,6 +893,14 @@ pub fn parse_ics(ics: &str) -> Option<Invite> {
             ("UID", true) => inv.uid = value,
             ("SUMMARY", true) => inv.summary = ics_text(&value),
             ("LOCATION", true) => inv.location = ics_text(&value),
+            ("DESCRIPTION", true) => inv.description = ics_text(&value),
+            ("X-ALT-DESC", true) => rich = ics_text(&value),
+            ("X-MICROSOFT-SKYPETEAMSMEETINGURL" | "X-GOOGLE-CONFERENCE" | "CONFERENCE", true) => {
+                if conference.is_empty() && value.trim().starts_with("https://") {
+                    conference = value.trim().to_string();
+                }
+            }
+            ("URL", true) => page = value.trim().to_string(),
             ("DTSTART", true) => inv.start = ics_time(&params, &value),
             ("DTEND", true) => inv.end = Some(ics_time(&params, &value)),
             ("ORGANIZER", true) => {
@@ -886,7 +913,44 @@ pub fn parse_ics(ics: &str) -> Option<Invite> {
             _ => {}
         }
     }
+    use crate::calendar::{find_meeting, meeting_kind};
+    if !conference.is_empty() {
+        inv.meet_kind = meeting_kind(&conference).to_string();
+        inv.meet_url = conference;
+    } else {
+        let notes = format!("{}\n{}\n{page}", inv.description, rich.replace("&amp;", "&"));
+        (inv.meet_url, inv.meet_kind) = find_meeting(&inv.location, &notes);
+    }
     (seen_event && !inv.uid.is_empty()).then_some(inv)
+}
+
+/// The meeting's link from the text of the email, for an invitation that has none:
+/// only of a known service, also behind the links Outlook rewrites.
+fn meeting_in_email(inv: &mut Invite, bodies: &[Option<&str>]) {
+    if !inv.meet_url.is_empty() {
+        return;
+    }
+    for body in bodies.iter().flatten() {
+        let mut body = body.replace("&amp;", "&");
+        let behind: Vec<String> = body
+            .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '(' | ')'))
+            .filter_map(|w| url::Url::parse(w).ok())
+            .filter(|u| {
+                u.host_str()
+                    .is_some_and(|h| h.ends_with(".safelinks.protection.outlook.com"))
+            })
+            .filter_map(|u| u.query_pairs().find(|(k, _)| k == "url").map(|(_, v)| v.into_owned()))
+            .collect();
+        for link in behind {
+            body.push('\n');
+            body.push_str(&link);
+        }
+        let (link, kind) = crate::calendar::find_meeting("", &body);
+        if !link.is_empty() {
+            (inv.meet_url, inv.meet_kind) = (link, kind);
+            return;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1010,7 +1074,8 @@ JVBERi0xLjQ=\r\n\
             IcsTime {
                 date: "2026-10-28".into(),
                 time: Some("10:00".into()),
-                utc: false
+                utc: false,
+                zone: "Europe/Rome".into(),
             }
         );
         assert_eq!(inv.end.unwrap().time.as_deref(), Some("11:30"));
@@ -1020,6 +1085,45 @@ JVBERi0xLjQ=\r\n\
         assert_eq!(all_day.start.time, None);
         let utc = parse_ics("BEGIN:VEVENT\nUID:y\nDTSTART:20261028T090000Z\nEND:VEVENT\n").unwrap();
         assert!(utc.start.utc);
+    }
+
+    #[test]
+    fn an_invitation_brings_its_meeting_link() {
+        let ics = |lines: &str| {
+            format!("BEGIN:VEVENT\r\nUID:x\r\nDTSTART:20261028T090000Z\r\nLOCATION:Riunione di Microsoft Teams\r\n{lines}\r\nEND:VEVENT\r\n")
+        };
+        let link = |lines: &str| {
+            let inv = parse_ics(&ics(lines)).unwrap();
+            (inv.meet_url, inv.meet_kind)
+        };
+        let teams = (
+            "https://teams.microsoft.com/l/meetup-join/abc%40thread.v2/0?context=x".to_string(),
+            "teams".to_string(),
+        );
+        // Said outright.
+        assert_eq!(link(&format!("X-MICROSOFT-SKYPETEAMSMEETINGURL:{}", teams.0)), teams);
+        // In the description, folded over two lines, with an alarm that has its own.
+        let described = "DESCRIPTION:Join the meeting now<https://teams.microsoft.com/l/meetup\r\n -join/abc%40thread.v2/0?context=x>\\nMeeting ID: 1\r\nBEGIN:VALARM\r\nDESCRIPTION:REMINDER\r\nEND:VALARM";
+        assert_eq!(link(described), teams);
+        let inv = parse_ics(&ics(described)).unwrap();
+        assert!(inv.description.starts_with("Join the meeting") && inv.description.contains("Meeting ID: 1"));
+        assert_eq!(
+            link("X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij"),
+            ("https://meet.google.com/abc-defg-hij".to_string(), "meet".to_string())
+        );
+        // The organizer's options page is not the meeting.
+        assert_eq!(
+            link("DESCRIPTION:https://teams.microsoft.com/meetingOptions/?organizerId=1").0,
+            ""
+        );
+
+        // Only in the email, behind a link Outlook rewrote.
+        let raw = format!(
+            "From: a@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n<a href=\"https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fteams.microsoft.com%2Fmeet%2F123%3Fp%3Dq&amp;data=1\">Join</a>\r\n--b\r\nContent-Type: text/calendar\r\n\r\n{}--b--\r\n",
+            ics("SUMMARY:Hi")
+        );
+        let inv = parse_view(raw.as_bytes()).invite.unwrap();
+        assert_eq!(inv.meet_url, "https://teams.microsoft.com/meet/123?p=q");
     }
 
     #[test]
