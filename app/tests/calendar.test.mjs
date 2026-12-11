@@ -195,3 +195,22 @@ test("a right click on an event opens the conversation where its meeting link wa
   assert.ok(searched.at(-1)[1], "the text of the emails is searched");
   assert.ok(!app.$("board-screen").classList.contains("calendar-mode"), "back to the email");
 });
+
+test("a calendar account is removed from the settings, after the app's own question", async () => {
+  const fake = fakeCalendar(nextWorkday());
+  const left = { ...fake.calendar_settings(), connections: [] };
+  const app = await openApp({ handlers: { ...fake, calendar_disconnect: () => left } });
+  app.document.querySelector('.tabs .tab[data-tab="calendar"]').click();
+  await app.until(() => app.document.querySelector("#cal-conns button"), "the account");
+  const remove = () => app.document.querySelector("#cal-conns button").click();
+  const answer = (label) => [...app.document.querySelectorAll("#dialog-buttons button")].find((b) => b.textContent === label).click();
+  remove();
+  answer("Cancel");
+  await wait(20);
+  assert.equal(app.called("calendar_disconnect").length, 0);
+  remove();
+  assert.match(app.$("dialog-message").textContent, /me@studio\.example/);
+  answer("Remove");
+  await app.until(() => !app.document.querySelector("#cal-conns .cal-conn"), "the account gone");
+  assert.equal(app.called("calendar_disconnect")[0].conn, CONN);
+});
