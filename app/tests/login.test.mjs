@@ -65,33 +65,26 @@ test("other errors are shown as they are", async () => {
   assert.equal(app.$("login-submit").textContent, "Connect");
 });
 
-test("Google and Microsoft sign in with the browser; Google also with an app password", async () => {
+test("Google asks for an app password, Microsoft signs in with the browser", async () => {
   let finish;
   const app = await adding({ handlers: { oauth_providers: () => ["gmail", "microsoft"], oauth_sign_in: () => new Promise((_, no) => (finish = no)), cancel_sign_in: () => finish("cancelled") } });
   pick(app, "gmail");
-  assert.ok(seen(app, "login-oauth") && !seen(app, "login-password") && !seen(app, "login-email"));
+  for (const id of ["login-how", "login-email", "login-password", "login-submit"]) assert.ok(seen(app, id), id);
+  assert.ok(!seen(app, "login-oauth") && !seen(app, "login-server"), "no browser sign-in");
+  assert.equal(app.$("login-server").value, "imap.gmail.com");
+  app.$("login-back").click();
+  pick(app, "microsoft");
+  assert.ok(seen(app, "login-oauth") && seen(app, "login-email") && !app.$("login-email").required && !seen(app, "login-password"));
   app.$("login-oauth").click();
   await wait(10);
   assert.ok(seen(app, "login-oauth-cancel") && app.$("login-oauth").disabled);
   app.$("login-oauth-cancel").click();
   await app.until(() => !app.$("login-oauth").disabled, "cancelled");
   assert.ok(!seen(app, "login-error"));
-  app.$("login-app-password").click();
-  assert.ok(seen(app, "login-password") && seen(app, "login-email") && !seen(app, "login-server"));
-  assert.equal(app.$("login-server").value, "imap.gmail.com");
-  app.$("login-back").click();
-  assert.ok(seen(app, "login-oauth"), "back to the browser sign-in");
-  app.$("login-back").click();
-  pick(app, "microsoft");
-  assert.ok(seen(app, "login-oauth") && seen(app, "login-email") && !app.$("login-email").required && !seen(app, "login-alt"));
 });
 
-test("a build without browser sign-in: Gmail asks for the app password, Microsoft says why not", async () => {
+test("a build without Microsoft's sign-in says why", async () => {
   const app = await adding();
-  pick(app, "gmail");
-  assert.ok(seen(app, "login-password") && seen(app, "login-how"));
-  app.$("login-back").click();
-  assert.ok(seen(app, "login-providers"));
   pick(app, "microsoft");
   assert.ok(seen(app, "login-help") && !seen(app, "login-oauth") && !seen(app, "login-submit"));
 });

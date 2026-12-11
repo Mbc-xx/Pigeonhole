@@ -904,6 +904,7 @@ function showLoginError(msg) {
 }
 
 // What each mail provider asks for. `browser`: its sign-in page opens in the browser.
+// Not Google's: until Google verifies the app, that sign-in can last only 7 days.
 const LOGIN_SERVICES = {
   other: { title: "Sign in to your mailbox", password: "Password" },
   icloud: {
@@ -919,29 +920,22 @@ const LOGIN_SERVICES = {
     link: ["Open myaccount.google.com", "https://myaccount.google.com/apppasswords"],
     make: "Create one named Pigeonhole. 2-Step Verification must be on; work accounts may not have it.",
     password: "App password",
-    browser: "Google",
   },
   microsoft: {
     title: "Sign in with Microsoft",
     server: "outlook.office365.com",
     browser: "Microsoft",
-    browserOnly: true,
   },
 };
 const LOGIN_DOMAINS = { "gmail.com": "gmail", "googlemail.com": "gmail", "outlook.com": "microsoft", "live.com": "microsoft", "msn.com": "microsoft", "icloud.com": "icloud", "me.com": "icloud", "mac.com": "icloud" };
 
 state.loginProvider = "other";
 state.browserSignIn = []; // providers this build can sign in to
-state.appPassword = false; // Gmail with an app password instead of the browser
 let signingIn = false;
 let guessedServer = ""; // filled in from the address, so it may be replaced
 
 /// Whether the provider on screen is signed in to with a password typed here.
-function loginByPassword() {
-  const service = LOGIN_SERVICES[state.loginProvider];
-  if (service.browserOnly) return false;
-  return !service.browser || state.appPassword || !state.browserSignIn.includes(state.loginProvider);
-}
+const loginByPassword = () => !LOGIN_SERVICES[state.loginProvider].browser;
 
 /// The first step: which provider.
 function showLoginProviders() {
@@ -966,20 +960,20 @@ function setLoginProvider(name) {
   guessedServer = "";
   const can = state.browserSignIn.includes(key);
   const typed = loginByPassword();
-  const missing = !!service.browserOnly && !can;
+  const missing = !typed && !can;
   $("login-providers").hidden = true;
   $("login-intro").hidden = true;
   $("login-cancel").hidden = true;
   $("login-back").hidden = false;
   $("login-form").hidden = false;
-  $("login-title").textContent = typed ? service.title : `Sign in with ${service.browser}`;
+  $("login-title").textContent = service.title;
   $("login-help").hidden = !missing;
   $("login-help").textContent = missing ? "This copy of Pigeonhole was built without a Microsoft application id, so it cannot sign in to Microsoft mailboxes." : "";
   $("login-how").hidden = !typed || !service.link;
   $("login-help-link").textContent = service.link?.[0] || "";
   $("login-how-make").textContent = service.make || "";
-  // Google says which address signed in; Microsoft's may be another one.
-  $("login-email-row").hidden = missing || (!typed && key !== "microsoft");
+  // In the browser the sign-in name may differ from the mailbox's address.
+  $("login-email-row").hidden = missing;
   $("login-email").required = typed;
   $("login-email-label").textContent = typed ? "Email address" : "Email address (optional)";
   $("login-email-hint").hidden = typed;
@@ -1007,7 +1001,6 @@ function setLoginProvider(name) {
   $("login-keep-text").textContent = typed
     ? key === "other" ? "Your password stays in this computer’s keychain." : "It works only for mail, and stays in this computer’s keychain."
     : `You sign in on ${service.browser}’s own page: Pigeonhole never sees your password.`;
-  $("login-alt").hidden = typed || missing || key !== "gmail";
   showLoginError("");
   if (!$("login").hidden) (typed ? ($("login-email").value ? $("login-password") : $("login-email")) : $("login-oauth")).focus();
 }
@@ -1023,23 +1016,10 @@ $("login-eye").addEventListener("click", () => {
   showTypedPassword($("login-password").type === "password");
   $("login-password").focus();
 });
-for (const b of $("login-providers").children)
-  b.addEventListener("click", () => {
-    state.appPassword = false;
-    setLoginProvider(b.dataset.provider);
-  });
+for (const b of $("login-providers").children) b.addEventListener("click", () => setLoginProvider(b.dataset.provider));
 $("login-back").addEventListener("click", () => {
   if (signingIn) invoke("cancel_sign_in");
-  if (state.loginProvider === "gmail" && state.appPassword && state.browserSignIn.includes("gmail")) {
-    state.appPassword = false;
-    return setLoginProvider("gmail");
-  }
   showLoginProviders();
-});
-$("login-app-password").addEventListener("click", () => {
-  if (signingIn) invoke("cancel_sign_in");
-  state.appPassword = true;
-  setLoginProvider("gmail");
 });
 $("login-help-link").addEventListener("click", () => {
   const link = LOGIN_SERVICES[state.loginProvider].link;
@@ -1065,7 +1045,6 @@ $("login-email").addEventListener("change", () => {
   go.type = "button";
   go.addEventListener("click", () => {
     $("login-password").value = "";
-    state.appPassword = false;
     setLoginProvider(known);
   });
   suggest.replaceChildren(`This looks like a ${name} address. `, go);
@@ -1078,7 +1057,6 @@ function prepareLogin(status) {
   $("login-email").value = status.email;
   $("login-server").value = status.server || "";
   $("login-username").value = status.username || "";
-  state.appPassword = !status.oauth;
   setLoginProvider(status.provider || "other");
 }
 
@@ -1103,7 +1081,6 @@ async function browserSignIn() {
   try {
     await invoke("oauth_sign_in", {
       provider: state.loginProvider,
-      // Hidden, it is the account signing in again: Google must sign in that one.
       email: $("login-email").value,
       add: !!state.addingAccount,
     });

@@ -1339,7 +1339,6 @@ body.resizing { cursor: col-resize; user-select: none; }
 .login-spin { width: 14px; height: 14px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: login-spin 0.8s linear infinite; }
 @keyframes login-spin { to { transform: rotate(1turn); } }
 .login-keep { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; color: var(--muted); font-size: 12.5px; }
-.login-alt { margin: 18px 0 0; color: var(--muted); font-size: 13px; }
 .login-step .link-button { display: inline; font-size: inherit; color: var(--accent-ink); }
 .login-step .link-button:hover { background: none; }
 .login-step .login-center { display: block; margin: 12px auto 0; }

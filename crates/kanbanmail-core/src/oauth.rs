@@ -1,6 +1,7 @@
 //! Sign-in with a browser (OAuth 2, authorization code with PKCE) for the mailboxes
-//! that do not take a password: Microsoft 365 and Outlook.com, and Google as an
-//! alternative to app passwords.
+//! that do not take a password, Microsoft 365 and Outlook.com, and for the Google and
+//! Microsoft calendars. Gmail mailboxes use an app password; the ones that signed in
+//! with Google in an earlier version keep working.
 //!
 //! The sign-in happens in the system browser, never in the app, and comes back on a
 //! port of this computer. Only the refresh token is kept, in the system keychain;
