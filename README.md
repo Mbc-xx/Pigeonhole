@@ -276,12 +276,12 @@ The login screen knows these services, so there are no servers to type:
 | Service | How it logs in | Notes |
 | --- | --- | --- |
 | iCloud | App-specific password, from account.apple.com | With a custom domain, also type your iCloud address |
-| Gmail | App password, or Sign in with Google | App passwords need 2-Step Verification, and work accounts may not have them |
+| Gmail | App password | It needs 2-Step Verification, and work accounts may not have it |
 | Microsoft 365, Outlook.com | Sign in with Microsoft | The only way: Microsoft refuses passwords for IMAP |
 | Any other | Server, email and password | IMAP over SSL/TLS, SMTP on 465 or 587 |
 
-Signing in with Google or Microsoft happens in your browser: the app never sees
-that password, and keeps only a token in the keychain. If the service cancels
+Signing in with Microsoft, and with Google for the calendar, happens in your
+browser: the app never sees that password, and keeps only a token in the keychain. If the service cancels
 it, the app asks you to sign in again.
 
 On Gmail a label is a folder. All Mail and search show each email under its
@@ -405,9 +405,8 @@ and `cargo audit` on every push (`.github/workflows/ci.yml`). Format with
 
 ### Browser sign-in
 
-Sign in with Microsoft and Google needs an application id, which each build
-brings its own. Without one, Sign in with Microsoft is off and Sign in with
-Google is not shown. Set these when building, and do not commit them:
+Sign in with Microsoft, and the Google calendar, need an application id, which
+each build brings its own. Without one, they are off. Set these when building, and do not commit them:
 
 ```bash
 KANBANMAIL_MICROSOFT_CLIENT_ID=... KANBANMAIL_GOOGLE_CLIENT_ID=... KANBANMAIL_GOOGLE_CLIENT_SECRET=... npx tauri build
@@ -417,9 +416,11 @@ KANBANMAIL_MICROSOFT_CLIENT_ID=... KANBANMAIL_GOOGLE_CLIENT_ID=... KANBANMAIL_GO
   organization and personal accounts, with a *Mobile and desktop* redirect URI
   `http://localhost`, public client flows on, and the delegated permissions
   `IMAP.AccessAsUser.All` and `SMTP.Send`.
-- **Google:** create a *Desktop app* OAuth client and add the scope
-  `https://mail.google.com/`. That scope is restricted: until Google verifies the
-  app, it allows 100 users and sign-ins in testing mode last 7 days.
+- **Google:** for the calendar only. Create a *Desktop app* OAuth client and add
+  the scopes `https://www.googleapis.com/auth/calendar.events` and
+  `https://www.googleapis.com/auth/calendar.calendarlist.readonly`. While the app is in
+  testing mode sign-ins last 7 days: publish it (*In production*) to avoid that.
+  Until Google verifies it, it allows 100 users and shows them a warning.
 
 ### Command-line tool
 

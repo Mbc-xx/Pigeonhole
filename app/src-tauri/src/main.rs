@@ -352,6 +352,7 @@ struct Status {
     id: Option<String>,
     email: Option<String>,
     server: Option<String>,
+    username: Option<String>,
     provider: Provider,
     oauth: bool,
 }
@@ -390,6 +391,7 @@ async fn get_status(state: State<'_, AppState>) -> CmdResult<Status> {
         id: acc.as_ref().map(|a| a.key().to_string()),
         email: acc.as_ref().map(|a| a.email.clone()),
         server: acc.as_ref().map(|a| a.server.clone()),
+        username: acc.as_ref().and_then(|a| a.username.clone()),
         provider: acc.as_ref().map_or(Provider::Other, Account::provider),
         oauth: acc.as_ref().is_some_and(|a| a.oauth),
     })

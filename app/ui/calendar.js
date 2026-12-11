@@ -286,6 +286,8 @@
     }
   }
 
+  $("cal-privacy").addEventListener("click", () => invoke("open_url", { url: "https://mbc-xx.github.io/privacy.html" }).catch((e) => toast(String(e))));
+
   async function saveSettings() {
     await invoke("save_calendar_settings", { settings: C.settings }).catch((e) => toast("Could not save the calendar settings: " + e));
   }
@@ -2407,7 +2409,11 @@
       rm.type = "button";
       rm.title = "Pigeonhole stops reading this calendar account and forgets its sign-in; nothing is deleted from the calendar";
       rm.onclick = async () => {
-        if (!confirm(`Remove the calendars of ${conn.email} from Pigeonhole? Nothing is deleted from the calendar itself.`)) return;
+        const choice = await ask(`Remove the calendars of ${conn.email} from Pigeonhole? Nothing is deleted from the calendar itself.`, [
+          { label: "Cancel", value: null },
+          { label: "Remove", value: "yes", kind: "danger" },
+        ]);
+        if (choice !== "yes") return;
         C.settings = await invoke("calendar_disconnect", { conn: key }).catch((e) => (toast("Could not remove it: " + e), C.settings));
         await loadCached().catch(() => {});
         renderCalendarSettings();

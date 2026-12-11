@@ -574,7 +574,7 @@ function goOffline() {
 async function start() {
   show("loading");
   state.browserSignIn = await invoke("oauth_providers").catch(() => []);
-  setLoginProvider("other");
+  showLoginProviders();
   try {
     const status = await invoke("get_status");
     if (status.configured) {
@@ -684,11 +684,7 @@ function flashAccountAfterSwitch() {
 /// The login screen, this time for one more mailbox.
 function setAddingAccount(on) {
   state.addingAccount = on;
-  $("login-cancel").hidden = !on;
-  $("login-intro").textContent = on ? "Connect another mailbox. It gets its own board, signature and rules." : "Connect your mailbox. The password is stored in the system keychain.";
-  for (const id of ["login-email", "login-server", "login-username", "login-password"]) $(id).value = "";
-  setLoginProvider("other");
-  showLoginError("");
+  showLoginProviders();
 }
 
 $("login-cancel").addEventListener("click", () => {
@@ -885,84 +881,183 @@ function accountLookEditor(account, painted) {
   return box;
 }
 
+/// What went wrong, at the top of the login screen. A refused login says what to check.
 function showLoginError(msg) {
-  $("login-error").textContent = msg;
-  $("login-error").hidden = !msg;
+  const box = $("login-error");
+  box.hidden = !msg;
+  box.replaceChildren();
+  for (const id of ["login-email", "login-password"]) $(id).removeAttribute("aria-invalid");
+  if (!msg) return;
+  const text = el("div");
+  const refused = /login rejected: (.*)$/s.exec(msg);
+  if (refused && !$("login-form").hidden && loginByPassword()) {
+    const own = state.loginProvider === "other";
+    text.append(
+      el("b", "", own ? "The server refused this address and password." : "The app password was refused."),
+      el("span", "", own ? "Press Show to check what you typed. Some providers want a username instead of the address: it is under Server settings." : "Use one made for Pigeonhole, not your usual password."),
+      // The provider's own advice, at the end of the message, is said above.
+      el("code", "", refused[1].replace(/^(no|bad) response: /, "").replace(/\.+$/, ".").split(/\. (?:iCloud|Gmail) needs /)[0]),
+    );
+    $("login-password").setAttribute("aria-invalid", "true");
+  } else text.append(el("span", "", msg));
+  box.append(icon("alert"), text);
 }
 
-$("login-email").addEventListener("change", () => {
-  const server = $("login-server");
-  const domain = $("login-email").value.split("@")[1];
-  if (domain && !server.value) server.value = "mail." + domain;
-});
-
-// What each mail service asks for. `browser`: the words on its sign-in button.
+// What each mail provider asks for. `browser`: its sign-in page opens in the browser.
+// Not Google's: until Google verifies the app, that sign-in can last only 7 days.
 const LOGIN_SERVICES = {
-  other: { help: "", password: "Password" },
+  other: { title: "Sign in to your mailbox", password: "Password" },
   icloud: {
+    title: "iCloud needs an app password",
     server: "imap.mail.me.com",
-    help: "iCloud needs an app-specific password, not your Apple Account password.",
-    link: ["Create an app-specific password", "https://account.apple.com/account/manage"],
-    password: "App-specific password",
-    username: true,
+    link: ["Open account.apple.com", "https://account.apple.com/account/manage"],
+    make: "Under App-Specific Passwords, create one named Pigeonhole.",
+    password: "App password",
   },
   gmail: {
+    title: "Gmail needs an app password",
     server: "imap.gmail.com",
-    help: "Gmail needs an app password, available once 2-Step Verification is on. Work accounts may not have it.",
-    link: ["Create an app password", "https://myaccount.google.com/apppasswords"],
+    link: ["Open myaccount.google.com", "https://myaccount.google.com/apppasswords"],
+    make: "Create one named Pigeonhole. 2-Step Verification must be on; work accounts may not have it.",
     password: "App password",
-    browser: "Sign in with Google",
   },
   microsoft: {
+    title: "Sign in with Microsoft",
     server: "outlook.office365.com",
-    help: "Microsoft 365 and Outlook.com use your browser to sign in: the app never sees your password.",
-    browser: "Sign in with Microsoft",
-    browserOnly: true,
+    browser: "Microsoft",
   },
 };
+const LOGIN_DOMAINS = { "gmail.com": "gmail", "googlemail.com": "gmail", "outlook.com": "microsoft", "live.com": "microsoft", "msn.com": "microsoft", "icloud.com": "icloud", "me.com": "icloud", "mac.com": "icloud" };
 
 state.loginProvider = "other";
-state.browserSignIn = []; // services this build can sign in to
+state.browserSignIn = []; // providers this build can sign in to
 let signingIn = false;
+let guessedServer = ""; // filled in from the address, so it may be replaced
 
+/// Whether the provider on screen is signed in to with a password typed here.
+const loginByPassword = () => !LOGIN_SERVICES[state.loginProvider].browser;
+
+/// The first step: which provider.
+function showLoginProviders() {
+  const adding = !!state.addingAccount;
+  $("login").classList.toggle("adding", adding);
+  for (const id of ["login-email", "login-server", "login-username", "login-password"]) $(id).value = "";
+  $("login-form").hidden = true;
+  $("login-back").hidden = true;
+  $("login-providers").hidden = false;
+  $("login-cancel").hidden = !adding;
+  $("login-title").textContent = adding ? "Add another mailbox" : "Connect your mailbox";
+  $("login-intro").hidden = false;
+  $("login-intro").textContent = adding ? "It gets its own board, signature and rules. Choose its provider." : "Choose your mail provider.";
+  showLoginError("");
+}
+
+/// The second step: what that provider asks for.
 function setLoginProvider(name) {
   const service = LOGIN_SERVICES[name] || LOGIN_SERVICES.other;
-  state.loginProvider = LOGIN_SERVICES[name] ? name : "other";
-  for (const b of $("login-providers").children) b.setAttribute("aria-pressed", String(b.dataset.provider === state.loginProvider));
-  const can = state.browserSignIn.includes(state.loginProvider);
-  const missing = service.browserOnly && !can;
-  $("login-help").textContent = missing ? "This copy of Pigeonhole was built without a Microsoft application id, so it cannot sign in to Microsoft mailboxes." : service.help;
-  $("login-help").hidden = !$("login-help").textContent;
-  $("login-help-link").hidden = !service.link;
+  const key = LOGIN_SERVICES[name] ? name : "other";
+  state.loginProvider = key;
+  guessedServer = "";
+  const can = state.browserSignIn.includes(key);
+  const typed = loginByPassword();
+  const missing = !typed && !can;
+  $("login-providers").hidden = true;
+  $("login-intro").hidden = true;
+  $("login-cancel").hidden = true;
+  $("login-back").hidden = false;
+  $("login-form").hidden = false;
+  $("login-title").textContent = service.title;
+  $("login-help").hidden = !missing;
+  $("login-help").textContent = missing ? "This copy of Pigeonhole was built without a Microsoft application id, so it cannot sign in to Microsoft mailboxes." : "";
+  $("login-how").hidden = !typed || !service.link;
   $("login-help-link").textContent = service.link?.[0] || "";
+  $("login-how-make").textContent = service.make || "";
+  // In the browser the sign-in name may differ from the mailbox's address.
+  $("login-email-row").hidden = missing;
+  $("login-email").required = typed;
+  $("login-email-label").textContent = typed ? "Email address" : "Email address (optional)";
+  $("login-email-hint").hidden = typed;
+  $("login-email-hint").textContent = typed ? "" : "Only if it is not the one you sign in with.";
+  $("login-suggest").hidden = true;
+  $("login-password-row").hidden = !typed;
+  $("login-password").required = typed;
+  $("login-password-label").textContent = service.password || "Password";
+  showTypedPassword(false);
   $("login-server-row").hidden = !!service.server;
   $("login-server").required = !service.server;
   if (service.server) $("login-server").value = service.server;
   else if (Object.values(LOGIN_SERVICES).some((s) => s.server === $("login-server").value)) $("login-server").value = "";
-  $("login-username-row").hidden = !service.username;
-  $("login-password-row").hidden = !!service.browserOnly;
-  $("login-password").required = !service.browserOnly;
-  $("login-password-label").textContent = service.password || "Password";
-  $("login-email").required = !service.browserOnly;
-  $("login-submit").hidden = !!service.browserOnly;
-  $("login-oauth").disabled = !can;
-  $("login-oauth").hidden = !service.browser || (!can && !service.browserOnly);
-  $("login-oauth").className = service.browserOnly ? "primary" : "";
-  $("login-oauth").textContent = service.browser || "";
+  const icloud = key === "icloud";
+  $("login-more").hidden = !icloud && key !== "other";
+  $("login-more").open = !!$("login-username").value;
+  $("login-more-title").textContent = icloud ? "Using a custom domain?" : "Server settings";
+  $("login-username-label").textContent = icloud ? "iCloud address" : "Username";
+  $("login-username").placeholder = icloud ? "name@icloud.com" : "";
+  $("login-username-hint").textContent = icloud ? "Only with a custom domain." : "Only if it is not your email address.";
+  $("login-submit").hidden = !typed;
+  $("login-oauth").hidden = typed || missing;
+  $("login-oauth").textContent = "Continue in the browser";
+  $("login-keep").hidden = missing;
+  $("login-keep-text").textContent = typed
+    ? key === "other" ? "Your password stays in this computer’s keychain." : "It works only for mail, and stays in this computer’s keychain."
+    : `You sign in on ${service.browser}’s own page: Pigeonhole never sees your password.`;
   showLoginError("");
+  if (!$("login").hidden) (typed ? ($("login-email").value ? $("login-password") : $("login-email")) : $("login-oauth")).focus();
 }
 
+function showTypedPassword(on) {
+  $("login-password").type = on ? "text" : "password";
+  $("login-eye").textContent = on ? "Hide" : "Show";
+  $("login-eye").setAttribute("aria-pressed", String(on));
+  $("login-eye").setAttribute("aria-label", on ? "Hide the password" : "Show the password");
+}
+
+$("login-eye").addEventListener("click", () => {
+  showTypedPassword($("login-password").type === "password");
+  $("login-password").focus();
+});
 for (const b of $("login-providers").children) b.addEventListener("click", () => setLoginProvider(b.dataset.provider));
+$("login-back").addEventListener("click", () => {
+  if (signingIn) invoke("cancel_sign_in");
+  showLoginProviders();
+});
 $("login-help-link").addEventListener("click", () => {
   const link = LOGIN_SERVICES[state.loginProvider].link;
   if (link) invoke("open_url", { url: link[1] }).catch((e) => showLoginError(String(e)));
 });
 
-/// Fills the login screen for the account in `status`.
+/// An IMAP mailbox: its server guessed from the address, and the way to the right
+/// page when the address belongs to one of the other providers.
+$("login-email").addEventListener("change", () => {
+  if (state.loginProvider !== "other") return;
+  const domain = ($("login-email").value.trim().split("@")[1] || "").toLowerCase();
+  const server = $("login-server");
+  if (domain && (!server.value || server.value === guessedServer)) {
+    guessedServer = "mail." + domain;
+    server.value = guessedServer;
+  }
+  const known = LOGIN_DOMAINS[domain];
+  const suggest = $("login-suggest");
+  suggest.hidden = !known;
+  if (!known) return;
+  const name = $("login-providers").querySelector(`[data-provider="${known}"] b`).textContent;
+  const go = el("button", "link-button", `Sign in with ${name}`);
+  go.type = "button";
+  go.addEventListener("click", () => {
+    $("login-password").value = "";
+    setLoginProvider(known);
+  });
+  suggest.replaceChildren(`This looks like a ${name} address. `, go);
+});
+
+/// Fills the login screen for the account in `status`; without one, asks the provider.
 function prepareLogin(status) {
-  if (status.server) $("login-server").value = status.server;
+  showLoginProviders();
+  if (!status.email) return;
+  $("login-email").value = status.email;
+  $("login-server").value = status.server || "";
+  $("login-username").value = status.username || "";
   setLoginProvider(status.provider || "other");
-  if (status.email) $("login-email").value = status.email;
 }
 
 /// The browser sign-in of the account in use stopped working (revoked, or expired).
@@ -976,12 +1071,13 @@ async function askToSignInAgain(message) {
 }
 
 async function browserSignIn() {
+  if (signingIn) return;
   const btn = $("login-oauth");
-  if (signingIn) return invoke("cancel_sign_in");
   showLoginError("");
   signingIn = true;
-  const label = btn.textContent;
-  btn.textContent = "Waiting for the browser… Cancel";
+  btn.disabled = true;
+  loginBusy(btn, "Waiting for the browser…");
+  $("login-oauth-cancel").hidden = false;
   try {
     await invoke("oauth_sign_in", {
       provider: state.loginProvider,
@@ -996,19 +1092,27 @@ async function browserSignIn() {
     if (String(e) !== "cancelled") showLoginError(String(e));
   } finally {
     signingIn = false;
-    btn.textContent = label;
+    btn.disabled = false;
+    btn.textContent = "Continue in the browser";
+    $("login-oauth-cancel").hidden = true;
   }
 }
 
+function loginBusy(btn, text) {
+  btn.replaceChildren(el("span", "login-spin"), text);
+}
+
+$("login-oauth-cancel").addEventListener("click", () => invoke("cancel_sign_in"));
 $("login-oauth").addEventListener("click", browserSignIn);
 
 $("login-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  if (LOGIN_SERVICES[state.loginProvider].browserOnly) return browserSignIn();
+  if (!loginByPassword()) return browserSignIn();
   showLoginError("");
   const btn = $("login-submit");
   btn.disabled = true;
-  btn.textContent = "Connecting…";
+  $("login-back").disabled = true;
+  loginBusy(btn, "Connecting…");
   try {
     await invoke("login", {
       server: $("login-server").value,
@@ -1024,8 +1128,10 @@ $("login-form").addEventListener("submit", async (ev) => {
     await openBoard();
   } catch (e) {
     showLoginError(String(e));
+    $("login-password").select();
   } finally {
     btn.disabled = false;
+    $("login-back").disabled = false;
     btn.textContent = "Connect";
   }
 });
@@ -1070,5 +1176,6 @@ $("logout").addEventListener("click", async () => {
   state.columns = [];
   state.cards = {};
   state.fresh.clear();
+  setAddingAccount(false);
   show("login");
 });
