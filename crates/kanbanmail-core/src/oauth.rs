@@ -75,15 +75,32 @@ fn client(provider: Provider) -> Option<Client> {
     }
 }
 
+const GOOGLE_SCOPE: &str = "https://www.googleapis.com/auth/";
+
+/// The events and the list of calendars: not the calendars themselves, which
+/// Pigeonhole neither shares nor deletes.
+const GOOGLE_CALENDAR_SCOPES: &str = "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+
 /// The same services, asked for the calendars only: a sign-in of its own, so that
 /// the mail sign-in keeps asking for mail and nothing else.
 fn calendar_client(provider: Provider) -> Option<Client> {
     let mut c = client(provider)?;
     c.scopes = match provider {
         Provider::Microsoft => "openid email offline_access https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Calendars.ReadWrite.Shared",
-        _ => "openid email https://www.googleapis.com/auth/calendar",
+        _ => GOOGLE_CALENDAR_SCOPES,
     };
     Some(c)
+}
+
+/// Google's page lets people untick a permission: were they all given? Without the
+/// list in the reply, yes (RFC 6749, 5.1: it is left out when nothing changed).
+fn all_granted(asked: &str, granted: Option<&str>) -> bool {
+    let Some(granted) = granted else { return true };
+    let granted: Vec<&str> = granted.split_whitespace().collect();
+    asked
+        .split_whitespace()
+        .filter(|s| s.starts_with(GOOGLE_SCOPE))
+        .all(|s| granted.contains(&s))
 }
 
 /// The services whose calendars this build can read.
@@ -118,6 +135,7 @@ struct TokenReply {
     refresh_token: Option<String>,
     expires_in: Option<u64>,
     id_token: Option<String>,
+    scope: Option<String>,
     error: Option<String>,
     error_description: Option<String>,
 }
@@ -361,6 +379,9 @@ async fn sign_in_with(
             reply.error_description.or(reply.error).unwrap_or_default()
         );
     };
+    if !all_granted(client.scopes, reply.scope.as_deref()) {
+        bail!("Google did not give every permission: connect again and tick all the boxes on its page");
+    }
     let who = reply.id_token.as_deref().map(identity).transpose()?.unwrap_or_default();
     let email = who
         .email
@@ -494,6 +515,23 @@ mod tests {
             redirect_host: "localhost",
             extra_params: &[("prompt", "select_account")],
         }
+    }
+
+    #[test]
+    fn an_unticked_google_permission_is_noticed() {
+        let events = "https://www.googleapis.com/auth/calendar.events";
+        let list = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+        // Google answers in its own order, and spells `email` as an address.
+        let all = format!("{list} https://www.googleapis.com/auth/userinfo.email openid {events}");
+        assert!(all_granted(GOOGLE_CALENDAR_SCOPES, Some(&all)));
+        assert!(all_granted(GOOGLE_CALENDAR_SCOPES, None));
+        assert!(!all_granted(GOOGLE_CALENDAR_SCOPES, Some(&format!("openid {events}"))));
+        assert!(!all_granted(GOOGLE_CALENDAR_SCOPES, Some("")));
+        // Microsoft names its permissions in other ways.
+        assert!(all_granted(
+            "openid https://graph.microsoft.com/Calendars.ReadWrite",
+            Some("Calendars.ReadWrite")
+        ));
     }
 
     #[test]

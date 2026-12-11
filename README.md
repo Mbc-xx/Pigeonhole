@@ -417,7 +417,8 @@ KANBANMAIL_MICROSOFT_CLIENT_ID=... KANBANMAIL_GOOGLE_CLIENT_ID=... KANBANMAIL_GO
   `http://localhost`, public client flows on, and the delegated permissions
   `IMAP.AccessAsUser.All` and `SMTP.Send`.
 - **Google:** for the calendar only. Create a *Desktop app* OAuth client and add
-  the scope `https://www.googleapis.com/auth/calendar`. While the app is in
+  the scopes `https://www.googleapis.com/auth/calendar.events` and
+  `https://www.googleapis.com/auth/calendar.calendarlist.readonly`. While the app is in
   testing mode sign-ins last 7 days: publish it (*In production*) to avoid that.
   Until Google verifies it, it allows 100 users and shows them a warning.
 

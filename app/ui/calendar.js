@@ -286,6 +286,8 @@
     }
   }
 
+  $("cal-privacy").addEventListener("click", () => invoke("open_url", { url: "https://mbc-xx.github.io/privacy.html" }).catch((e) => toast(String(e))));
+
   async function saveSettings() {
     await invoke("save_calendar_settings", { settings: C.settings }).catch((e) => toast("Could not save the calendar settings: " + e));
   }
