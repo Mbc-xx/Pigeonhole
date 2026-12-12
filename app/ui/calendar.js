@@ -403,8 +403,11 @@
     let t;
     if (ui.view === "day") t = fmt(a, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     else if (ui.view === "month") t = fmt(a, { month: "long", year: "numeric" });
-    else if (a.getMonth() === last.getMonth()) t = `${a.getDate()} – ${fmt(last, { day: "numeric", month: "long", year: "numeric" })}`;
-    else t = `${fmt(a, { day: "numeric", month: "short" })} – ${fmt(last, { day: "numeric", month: "short", year: "numeric" })}`;
+    // In the order the language writes dates: "December 7 – 13, 2026", "7–13 dicembre 2026".
+    else {
+      const range = new Intl.DateTimeFormat(undefined, { day: "numeric", month: a.getMonth() === last.getMonth() ? "long" : "short", year: "numeric" });
+      t = range.formatRange ? range.formatRange(a, last) : `${range.format(a)} – ${range.format(last)}`;
+    }
     $("cal-title").textContent = t;
     for (const b of document.querySelectorAll("[data-cal-view]")) {
       b.classList.toggle("active", b.dataset.calView === ui.view);
@@ -446,13 +449,14 @@
 
   /// Where the timed events of day `d` are drawn, like cards: one that starts later
   /// lies on the earlier ones, a little further right, so each title keeps its width.
-  /// Only those that would cover each other's title are side by side. `sc` gives the
+  /// Two that start within minutes of each other are side by side, never more. `sc` gives the
   /// height of a minute; only the part between minutes `min` and `max` is drawn.
   /// Each spot is { e, x, w (shares of the width), top, height, room (px before the
   /// next event on top of it) }, in the order they go on the page.
   function placeEvents(list, d, sc, [min, max] = [0, 24 * 60]) {
     const spots = [...list]
-      .sort((a, b) => a.s - b.s || b.e - a.e)
+      // What a view is about (an invitation) lies on all the rest.
+      .sort((a, b) => !!a.own - !!b.own || a.s - b.s || b.e - a.e)
       .map((e) => {
         const s = Math.max(min, e.s < d ? 0 : minutes(e.s));
         const en = Math.min(max, e.e >= addDays(d, 1) ? 24 * 60 : minutes(e.e));
@@ -460,27 +464,35 @@
       });
     const meet = (p, q) => p.e.s < q.e.e && q.e.s < p.e.e;
     const across = (p, q) => p.x < q.x + q.w - 0.001 && q.x < p.x + p.w - 0.001;
+    // By minutes, not pixels: the same events take the same shape in every view.
+    const SIDE_BY_SIDE = 20 * 60000;
     const rows = [];
     for (const p of spots) {
-      const row = rows.find((r) => p.from - r[0].from < TITLE_LINE && r.some((q) => meet(p, q)));
+      const row = !p.e.own && rows.find((r) => r.length < 2 && !r[0].e.own && p.e.s - r[0].e.s < SIDE_BY_SIDE && r.some((q) => meet(p, q)));
       row ? row.push(p) : rows.push([p]);
     }
-    const placed = [];
+    // A row lies a step further right than the latest row it covers.
+    const done = [];
     for (const row of rows) {
-      const under = placed.filter((q) => row.some((p) => meet(p, q)));
-      const x = under.length ? Math.min(0.6, Math.max(...under.map((q) => q.x)) + 0.1) : 0;
+      const below = done.filter((r) => r.some((q) => row.some((p) => meet(p, q)))).at(-1);
+      const x = below ? Math.min(0.6, below[0].x + 0.1) : 0;
       row.forEach((p, i) => Object.assign(p, { x: x + ((1 - x) / row.length) * i, w: (1 - x) / row.length }));
-      placed.push(...row);
+      done.push(row);
     }
     // A short one is drawn taller than its time: the next starts a few pixels lower.
+    // One lying on another never hides that one's title.
     spots.forEach((p, i) => {
       p.top = p.from + 1;
-      for (const q of spots.slice(0, i)) if (!meet(p, q) && across(p, q)) p.top = Math.max(p.top, q.top + q.height + 1);
+      for (const q of spots.slice(0, i)) {
+        if (!across(p, q)) continue;
+        if (!meet(p, q)) p.top = Math.max(p.top, q.top + q.height + 1);
+        else if (!p.e.own) p.top = Math.max(p.top, q.top + TITLE_LINE + 2);
+      }
       p.height = Math.max(p.to - 1, p.top + TITLE_LINE) - p.top;
     });
     spots.forEach((p, i) => {
       p.room = p.height;
-      for (const q of spots.slice(i + 1)) if (meet(p, q) && across(p, q)) p.room = Math.min(p.room, Math.max(TITLE_LINE, q.top - p.top - 1));
+      if (!p.e.own) for (const q of spots.slice(i + 1)) if (meet(p, q) && across(p, q)) p.room = Math.min(p.room, Math.max(TITLE_LINE, q.top - p.top - 1));
     });
     return spots;
   }
@@ -511,6 +523,20 @@
     }
     box.append(inner);
     box.title = `${e.title}\n${hm(e.s)} – ${hm(e.e)} · ${c?.name || ""} (${serviceOf(e.conn)})`;
+    // Reached with Tab: Enter opens its details, the menu key its menu.
+    box.tabIndex = 0;
+    box.setAttribute("role", "button");
+    box.setAttribute("aria-label", `${e.title}, ${hm(e.s)} – ${hm(e.e)}, ${c?.name || ""}`);
+    box.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        openPeek(e, box);
+      } else if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) {
+        ev.preventDefault();
+        const r = box.getBoundingClientRect();
+        openEventMenu(e, r.left + 12, r.top + 12, box);
+      }
+    });
     return box;
   }
 
@@ -1030,7 +1056,10 @@
     };
     popMenuAt(x, y, (m) => {
       m.classList.add("ev-menu");
+      const c = calOf(e);
+      const canEdit = c && !c.read_only;
       m.append(menuButton("calendar", "Details", run(() => openPeek(e, anchor))));
+      if (canEdit) m.append(menuButton("compose", "Edit", run(() => openEditor(e))));
       if (writable().length) m.append(menuButton("copy", "Copy to a calendar…", run(() => copyEvent(e))));
       if (searchWords().length && $("cal-main").contains(anchor)) m.append(menuButton("forward", "Show in the calendar", run(() => showInCalendar(e))));
       if (e.meet_url) {
@@ -1041,7 +1070,21 @@
           menuButton("envelope", "Open the email with the link", run(() => openLinkThread(e, x, y))),
         );
       }
+      if (canEdit) m.append(el("div", "menu-sep"), menuButton("trash", "Delete", run(() => deleteEvent(e))));
     });
+    // Which card the menu is about, while it is open.
+    if (anchor?.classList.contains("ev") && !anchor.classList.contains("selected")) {
+      anchor.classList.add("selected");
+      const off = () => {
+        if (ui.selected !== e) anchor.classList.remove("selected");
+        document.removeEventListener("pointerdown", off, true);
+        document.removeEventListener("keydown", off, true);
+      };
+      setTimeout(() => {
+        document.addEventListener("pointerdown", off, true);
+        document.addEventListener("keydown", off, true);
+      });
+    }
   }
 
   /// Distinctive words of a meeting link, as the text of an email holds them: the
@@ -1265,7 +1308,7 @@
       acts.append(ed);
     }
     if (writable().length) {
-      const cp = el("button", null, "Copy…");
+      const cp = el("button", null, "Copy to a calendar…");
       cp.title = "A new event with the same time, place, notes and meeting link, in a calendar you choose";
       cp.onclick = () => copyEvent(e);
       acts.append(cp);
@@ -1300,14 +1343,23 @@
     if (left + w > innerWidth - 10) left = Math.max(10, r.left - w - 10);
     p.style.left = left + "px";
     p.style.top = Math.min(Math.max(10, r.top), innerHeight - p.offsetHeight - 10) + "px";
+    // Opened from the keyboard: the keys go on in the popup, and come back to the card.
+    peekFrom = anchor;
+    if (anchor === document.activeElement) {
+      p.tabIndex = -1;
+      p.focus();
+    }
   }
+  let peekFrom = null;
 
   function closePeek() {
     const p = $("cal-peek");
     if (!p) return;
     const was = !p.hidden;
+    const back = was && p.contains(document.activeElement) && peekFrom?.isConnected ? peekFrom : null;
     p.hidden = true;
     ui.selected = null;
+    back?.focus();
     if (was && C.stale) {
       C.stale = false;
       setTimeout(renderMain);
@@ -1345,7 +1397,7 @@
           renderMain();
           toast(`Deleted “${e.title}”${scope === "all" && e.series ? " and the rest of the series" : ""}`, "info");
         } catch (err) {
-          toast("Could not delete the event: " + err);
+          toast(saveProblem(err, calOf(e), "delete the event"));
         }
       },
       null,
@@ -1438,6 +1490,10 @@
     $("ev-delete").hidden = !e;
     $("ev-invite-note").hidden = !invite;
     $("ev-copy-note").hidden = !copying;
+    if (copying) {
+      const from = calOf(copying);
+      $("ev-copy-note").textContent = `Copied from ${from?.name || "another calendar"} · ${serviceOf(copying.conn)}. Guests are not copied, so nobody gets a new invitation.`;
+    }
     renderCalPick();
     renderMeet();
     renderGuests();
@@ -1446,7 +1502,7 @@
     tagHint();
     $("cal-editor").hidden = false;
     $("ev-title").focus();
-    if (copying) $("ev-title").select();
+    if (copying) $("ev-title").setSelectionRange($("ev-title").value.length, $("ev-title").value.length);
   }
   function closeEditor() {
     $("cal-editor").hidden = true;
@@ -1507,6 +1563,30 @@
         };
       box.append(b);
     }
+    // Saying what Save does: a change of calendar moves the event.
+    const c = calByKey(draft.cal);
+    const moving = editing && draft.cal !== draft.orig.cal;
+    $("ev-move-note").hidden = !moving;
+    if (moving)
+      $("ev-move-note").firstElementChild.textContent = draft.guests.length
+        ? `Moves the event to ${c.name}: the guests get a new invitation, and a cancellation of the old one.`
+        : `Moves the event to ${c.name}: it leaves ${calOf(editing)?.name || "its calendar"}.`;
+    $("ev-save").textContent = moving ? `Move to ${c.name}` : copying ? `Copy to ${c.name}` : "Save";
+  }
+
+  /// From "move" to "copy", keeping what was typed: the original stays where it is.
+  function makeCopyInstead() {
+    copying = editing;
+    editing = null;
+    draft.guests = [];
+    if (draft.meet === "auto" && draft.link) draft.meet = "link";
+    $("ev-heading").textContent = "Copy the event";
+    $("ev-copy-note").hidden = false;
+    $("ev-copy-note").textContent = `Copied from ${calOf(copying)?.name || "another calendar"} · ${serviceOf(copying.conn)}. Guests are not copied, so nobody gets a new invitation.`;
+    renderCalPick();
+    renderMeet();
+    renderGuests();
+    checkConflict();
   }
 
   function renderMeet() {
@@ -1650,6 +1730,7 @@
       has_meet: !!editing && !moved && draft.orig.meet === "auto",
     };
     const where = `${c.name} · ${serviceOf(c.conn)}`;
+    const wasCopy = !!copying;
     const run = async (scope) => {
       $("ev-save").disabled = true;
       try {
@@ -1671,16 +1752,35 @@
           ui.cursor = t.s;
           render();
         }
-        toast(moved ? `Moved to ${where}` : `Saved in ${where}${input.meet === "auto" && !input.has_meet ? ` with a ${meetShort(c)} link` : ""}`, "info");
+        if (wasCopy && created?.id)
+          toast(`Copied to ${where}`, "info", {
+            label: "Undo",
+            run: async () => {
+              await invoke("calendar_delete_event", { conn: c.conn, calendar: c.id, id: created.id }).catch((err) => toast(saveProblem(err, c, "remove the copy")));
+              await loadCached();
+              if (isOpen()) render();
+            },
+          });
+        else toast(moved ? `Moved to ${where}` : `${wasCopy ? "Copied to" : "Saved in"} ${where}${input.meet === "auto" && !input.has_meet ? ` with a ${meetShort(c)} link` : ""}`, "info");
         refreshInvite();
       } catch (err) {
-        toast("Could not save the event: " + err);
+        toast(saveProblem(err, c, "save the event") + " Your event is still here.");
       } finally {
         $("ev-save").disabled = false;
       }
     };
     if (editing && !moved) askSeries(editing, run);
     else run("one");
+  }
+
+  /// What went wrong, in words, with what to do next.
+  function saveProblem(err, c, what) {
+    const text = String(err);
+    const service = serviceOf(c?.conn || "");
+    if (/network|offline|connect|timed? ?out|dns|resolve/i.test(text)) return `Could not ${what}: you seem to be offline. Try again when the connection is back.`;
+    if (/401|unauthori[sz]ed|invalid_grant|sign in|expired|token/i.test(text)) return `Could not ${what}: ${service} asks you to sign in again, in Settings → Calendar.`;
+    if (/403|forbidden|permission|access denied|read.?only/i.test(text)) return `Could not ${what}: ${service} does not let you change this calendar.`;
+    return `Could not ${what}. ${service} said: ${text}`;
   }
 
   // ---------- which events involve you ----------
@@ -2141,7 +2241,7 @@
       box.append(chip);
     }
     const n = avail.picked.length;
-    $("avail-tray-label").textContent = n ? `${n} time${n === 1 ? "" : "s"} offered` : "Drag on a free part of a day to offer it, or to make an event";
+    $("avail-tray-label").textContent = n ? `${n} time${n === 1 ? "" : "s"} offered` : "Drag on a free part of a day to offer it or make an event (the right edge of a day takes busy times too)";
     $("avail-insert").disabled = !n;
     $("avail-insert").textContent = n ? `Put ${n === 1 ? "it" : "them"} in the email` : "Put in the email";
     $("avail-hold").disabled = !defaultCal();
@@ -2420,7 +2520,9 @@
     const own = { title: inv.summary || "This invitation", s: v.s, e: v.e, own: true };
     const shown = timed.filter((e) => e.e > +d + min * 60000 && e.s < +d + max * 60000);
     for (const spot of placeEvents(v.all_day ? shown : [...shown, own], d, sc, [min, max])) {
-      const b = spot.e.own ? eventBox({ ...spot, e: { ...own, conn: "", attendees: [] } }, 0) : eventBox(spot, 0);
+      // The invitation always says its time, even when it is too short for a second line.
+      const label = spot.height < 24 ? `${hm(v.s)} ${own.title}` : own.title;
+      const b = spot.e.own ? eventBox({ ...spot, e: { ...own, title: label, conn: "", attendees: [] } }, 0) : eventBox(spot, 0);
       if (spot.e.own) {
         b.classList.add("inv-own");
         b.title = `This invitation\n${hm(v.s)} – ${hm(v.e)}`;
@@ -2643,6 +2745,7 @@
     checkConflict();
   });
   $("ev-form").addEventListener("submit", saveEditor);
+  $("ev-make-copy").onclick = makeCopyInstead;
   $("ev-close").onclick = $("ev-cancel").onclick = closeEditor;
   $("ev-delete").onclick = () => {
     const e = editing;

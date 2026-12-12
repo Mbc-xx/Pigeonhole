@@ -345,9 +345,9 @@
         <button type="button" id="compose-close" class="icon-btn" title="Close"><svg class="icon"><use href="#i-close"/></svg></button>
       </header>
       <div class="compose-fields">
-        <div class="field-row to-row"><span>To</span><div class="rcpt"><input id="compose-to" type="text" placeholder="name@example.com, other@example.com" autocomplete="off"></div><button type="button" id="compose-show-copies" class="link-btn" title="Add Cc and Bcc recipients">Cc Bcc</button></div>
-        <div class="field-row" id="compose-cc-row"><span>Cc</span><div class="rcpt"><input id="compose-cc" type="text" autocomplete="off"></div></div>
-        <div class="field-row" id="compose-bcc-row"><span>Bcc</span><div class="rcpt"><input id="compose-bcc" type="text" autocomplete="off" placeholder="Blind copy: nobody sees these addresses"></div></div>
+        <div class="field-row to-row"><span>To</span><div class="rcpt"><input id="compose-to" type="text" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="name@example.com, other@example.com" autocomplete="off"></div><button type="button" id="compose-show-copies" class="link-btn" title="Add Cc and Bcc recipients">Cc Bcc</button></div>
+        <div class="field-row" id="compose-cc-row"><span>Cc</span><div class="rcpt"><input id="compose-cc" type="text" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"></div></div>
+        <div class="field-row" id="compose-bcc-row"><span>Bcc</span><div class="rcpt"><input id="compose-bcc" type="text" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="Blind copy: nobody sees these addresses"></div></div>
         <label>Subject <input id="compose-subject" type="text"></label>
       </div>
       <div class="compose-tools">
@@ -904,10 +904,11 @@
         <input id="ev-title" class="ev-title" type="text" placeholder="Add a title" aria-label="Title">
         <p id="ev-tag-hint" class="ev-tag-hint" hidden></p>
         <p id="ev-invite-note" class="muted small" hidden>The same event as the organizer's: changes they send later update it.</p>
-        <p id="ev-copy-note" class="muted small" hidden>A copy on its own: guests are not copied, so nobody gets a new invitation.</p>
+        <p id="ev-copy-note" class="muted small" hidden></p>
         <div class="ev-row">
           <svg class="icon"><use href="#i-calendar"/></svg>
           <div class="ev-cal-pick" id="ev-cal-pick"></div>
+          <div id="ev-move-note" class="ev-conflict ev-move" hidden><span></span> <button type="button" class="link-btn" id="ev-make-copy">Make a copy instead</button></div>
         </div>
         <div class="ev-row">
           <svg class="icon"><use href="#i-clock"/></svg>
@@ -950,7 +951,7 @@
         <div class="ev-row">
           <svg class="icon"><use href="#i-people"/></svg>
           <div class="ev-guests">
-            <div class="rcpt" id="ev-guest-box"><input id="ev-guest" type="text" placeholder="Add guests by name or address"></div>
+            <div class="rcpt" id="ev-guest-box"><input id="ev-guest" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Add guests by name or address"></div>
             <div id="ev-suggest" class="ev-suggest" hidden></div>
             <p class="muted small" id="guest-hint">Guests get the invitation from the calendar's own service.</p>
           </div>
