@@ -289,3 +289,40 @@ test("a calendar account is removed from the settings, after the app's own quest
   await app.until(() => !app.document.querySelector("#cal-conns .cal-conn"), "the account gone");
   assert.equal(app.called("calendar_disconnect")[0].conn, CONN);
 });
+
+test("an event is copied to another calendar with its time, place, notes and meeting link, not its guests", async () => {
+  const day = nextWorkday();
+  const LINK = "https://teams.microsoft.com/l/meetup-join/abc";
+  const MINE = "calendar:microsoft:me@work.example";
+  const fake = fakeCalendar(day, [["t", "[M] Supplier visit", 9, 10, { location: "Room 4", notes: "Bring the samples", meet_url: LINK, meet_kind: "teams", attendees: [{ name: "Ann", email: "ann@acme.example", response: "accepted", me: false, organizer: false, optional: false }] }]]);
+  const withMine = () => {
+    const snap = fake.calendar_cached();
+    snap.calendars.push({ conn: MINE, id: "work", name: "Work", color: "#3b7be0", read_only: false, primary: true, meet: "teams", meet_provider: "teamsForBusiness" });
+    // My own event lives in my Microsoft calendar; the shared one is Google's.
+    const t = snap.events.find((e) => e.id === "t");
+    Object.assign(t, { conn: MINE, calendar: "work" });
+    return snap;
+  };
+  const saved = [];
+  const app = await openApp({ handlers: { ...fake, calendar_cached: withMine, calendar_sync: withMine, calendar_save_event: (a) => void saved.push(a) } });
+  await openWeekOf(app, "Supplier visit");
+  app.run(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes("Supplier visit")).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))`);
+  app.run(`[...document.querySelectorAll(".ev-menu button")].find((b) => b.textContent === "Copy to a calendar…").click()`);
+  await wait(20);
+  assert.equal(app.$("ev-heading").textContent, "Copy the event");
+  assert.ok(!app.$("ev-copy-note").hidden);
+  assert.ok(!/Overlaps/.test(app.$("cal-editor").textContent), "not with the event it is copied from");
+  const title = app.$("ev-title");
+  assert.equal(app.document.activeElement, title);
+  assert.equal([title.selectionStart, title.selectionEnd].join(), `0,${title.value.length}`, "the title is ready to be typed over");
+  title.value = "[M] Visit from the supplier";
+  app.run(`document.getElementById("ev-form").requestSubmit()`);
+  await app.until(() => saved.length && app.$("cal-editor").hidden, "the copy saved");
+  const { conn, calendar, change, input } = saved[0];
+  assert.deepEqual([conn, calendar, JSON.stringify(change)], [CONN, SHARED, "{}"], "into the other calendar, as a new event");
+  assert.deepEqual([input.title, input.location, input.notes, input.meet, input.link], ["[M] Visit from the supplier", "Room 4", "Bring the samples", "link", LINK]);
+  assert.equal(JSON.stringify(input.attendees), "[]");
+  assert.match(String(input.start), /T09:00/);
+  assert.match(String(input.end), /T10:00/);
+  assert.equal(app.run(`local.get("cal-copy-to")`), `${CONN}|${SHARED}`);
+});

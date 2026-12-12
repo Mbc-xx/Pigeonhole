@@ -1031,6 +1031,7 @@
     popMenuAt(x, y, (m) => {
       m.classList.add("ev-menu");
       m.append(menuButton("calendar", "Details", run(() => openPeek(e, anchor))));
+      if (writable().length) m.append(menuButton("copy", "Copy to a calendar…", run(() => copyEvent(e))));
       if (searchWords().length && $("cal-main").contains(anchor)) m.append(menuButton("forward", "Show in the calendar", run(() => showInCalendar(e))));
       if (e.meet_url) {
         m.append(
@@ -1261,6 +1262,12 @@
       ed.onclick = () => openEditor(e);
       acts.append(ed);
     }
+    if (writable().length) {
+      const cp = el("button", null, "Copy…");
+      cp.title = "A new event with the same time, place, notes and meeting link, in a calendar you choose";
+      cp.onclick = () => copyEvent(e);
+      acts.append(cp);
+    }
     const emails = people.map((a) => a.email).filter(Boolean);
     if (emails.length) {
       const mail = el("button", null, "Email the guests");
@@ -1368,6 +1375,7 @@
   let editingDone = null;
   let editingSaved = null; // told of a new event once it is saved
   let invite = null; // a new event from an invitation: { uid, organizer }
+  let copying = null; // the event a new one is copied from
   const draft = { cal: "", meet: "none", guests: [], link: "" };
   const calByKey = (k) => C.calendars.find((c) => keyOf(c) === k);
   const defaultCal = () => {
@@ -1375,6 +1383,25 @@
     const c = calByKey(k);
     return c && !c.read_only ? c : writable().find((c) => c.primary) || writable()[0];
   };
+
+  /// A new event like `e`, in the calendar copies went to last (not `e`'s own): its
+  /// title is ready to change. Guests are left out, so nobody is invited again.
+  function copyEvent(e) {
+    const from = keyOf(calOf(e) || {});
+    const others = writable().filter((c) => keyOf(c) !== from);
+    const to = calByKey(local.get("cal-copy-to"));
+    const target = to && !to.read_only && keyOf(to) !== from ? to : others[0] || writable()[0];
+    openEditor(null, { s: e.s, e: e.e }, null, {
+      title: e.title,
+      location: e.location || "",
+      notes: e.notes || "",
+      all_day: e.all_day,
+      meet_url: e.meet_url || "",
+      meet_kind: e.meet_kind || "",
+      copy: e,
+      calendar: target,
+    });
+  }
 
   /// `e` an event to change; else a new one with `times` ({ s, e }) and `values`.
   function openEditor(e, times, onClose, values = {}) {
@@ -1384,15 +1411,16 @@
     editingDone = onClose || null;
     editingSaved = values.onSaved || null;
     invite = values.invite || null;
-    const c = e ? calOf(e) : defaultCal();
+    copying = values.copy || null;
+    const c = e ? calOf(e) : values.calendar || defaultCal();
     const src = e || { title: "", location: "", notes: "", attendees: [], all_day: false, ...times, ...values };
     draft.cal = keyOf(c);
     draft.guests = (src.attendees || []).filter((a) => !a.me).map((a) => ({ name: a.name, email: a.email }));
     draft.link = src.meet_url || "";
-    const own = src.meet_url && !invite && ((c.meet === "teams" && src.meet_kind === "teams") || (c.meet === "meet" && src.meet_kind === "meet"));
+    const own = src.meet_url && !invite && !copying && ((c.meet === "teams" && src.meet_kind === "teams") || (c.meet === "meet" && src.meet_kind === "meet"));
     draft.meet = !src.meet_url ? (values.meet && c.meet ? values.meet : "none") : own ? "auto" : "link";
     draft.orig = { notes: src.notes || "", guests: JSON.stringify(draft.guests), link: draft.link, meet: draft.meet, cal: draft.cal, title: src.title, location: src.location || "" };
-    $("ev-heading").textContent = e ? "Edit event" : invite ? "Add the invitation" : "New event";
+    $("ev-heading").textContent = e ? "Edit event" : invite ? "Add the invitation" : copying ? "Copy the event" : "New event";
     $("ev-title").value = src.title || "";
     $("ev-date").value = dayKey(src.s);
     $("ev-start").value = hm(src.s);
@@ -1407,6 +1435,7 @@
     $("ev-notes").value = src.notes || "";
     $("ev-delete").hidden = !e;
     $("ev-invite-note").hidden = !invite;
+    $("ev-copy-note").hidden = !copying;
     renderCalPick();
     renderMeet();
     renderGuests();
@@ -1415,6 +1444,7 @@
     tagHint();
     $("cal-editor").hidden = false;
     $("ev-title").focus();
+    if (copying) $("ev-title").select();
   }
   function closeEditor() {
     $("cal-editor").hidden = true;
@@ -1578,7 +1608,7 @@
     const box = $("ev-conflict");
     const t = formTimes();
     if (t.all_day) return (box.hidden = true);
-    const hits = visible().filter((x) => !(editing && x.id === editing.id && x.conn === editing.conn) && busyFor(x) && !x.all_day && x.s < t.e && x.e > t.s);
+    const hits = visible().filter((x) => x !== copying && !(editing && x.id === editing.id && x.conn === editing.conn) && busyFor(x) && !x.all_day && x.s < t.e && x.e > t.s);
     box.hidden = !hits.length;
     if (hits.length) box.textContent = "Overlaps with " + hits.slice(0, 3).map((h) => `“${h.title}” (${hm(h.s)} – ${hm(h.e)}, ${calOf(h)?.name} · ${serviceOf(h.conn)})`).join(" and ") + (hits.length > 3 ? ` and ${hits.length - 3} more` : "");
   }
@@ -1625,7 +1655,8 @@
         if (!editing || moved) {
           created = await invoke("calendar_save_event", { conn: c.conn, calendar: c.id, change: {}, input });
           if (moved) await invoke("calendar_delete_event", { conn: editing.conn, calendar: editing.calendar, id: editing.id });
-          if (!editing) local.set("cal-default", draft.cal);
+          if (copying) local.set("cal-copy-to", draft.cal);
+          else if (!editing) local.set("cal-default", draft.cal);
         } else {
           const change = { id: editing.id, series: editing.series || null, scope, shift: scope === "all" ? [secs(t.s) - secs(editing.s), secs(t.e) - secs(editing.e)] : null };
           await invoke("calendar_save_event", { conn: c.conn, calendar: c.id, change, input });
