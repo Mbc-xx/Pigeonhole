@@ -1638,6 +1638,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pk-top .icon-btn { margin: -4px -8px 0 0; }
 .pk-line { display: flex; gap: 10px; align-items: flex-start; margin-top: 9px; font-size: 13px; }
 .pk-line .icon { width: 16px; height: 16px; color: var(--muted); flex-shrink: 0; margin-top: 1px; }
+.pk-line > div { min-width: 0; overflow-wrap: anywhere; }
 .pk-line .muted { font-size: 12px; }
 .pk-join { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
 .pk-join .primary .icon { margin-right: 5px; width: 16px; height: 16px; }

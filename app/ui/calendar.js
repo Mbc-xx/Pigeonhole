@@ -1185,7 +1185,9 @@
         i === "maybe" ? "Counts as busy when you offer times, unless you turn it off" : i === "others" ? "Never counts when you offer times" : null,
       );
     }
-    if (e.location) line("place", e.location);
+    // The meeting's link is on the Join button: the place shows without it.
+    const place = e.meet_url ? e.location.replace(e.meet_url, "").replace(/[\s·,;|–-]+$|^[\s·,;|–-]+/g, "") : e.location;
+    if (place) line("place", place);
     const people = (e.attendees || []).filter((a) => !a.me);
     if (people.length) {
       const l = el("div", "pk-line");

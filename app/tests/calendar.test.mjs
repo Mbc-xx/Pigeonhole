@@ -326,3 +326,15 @@ test("an event is copied to another calendar with its time, place, notes and mee
   assert.match(String(input.end), /T10:00/);
   assert.equal(app.run(`local.get("cal-copy-to")`), `${CONN}|${SHARED}`);
 });
+
+test("the details show the place without the meeting link, which is on the Join button", async () => {
+  const LINK = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=x";
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["t", "[M] Weekly sync", 9, 10, { location: `Riunione di Microsoft Teams ${LINK}`, meet_url: LINK, meet_kind: "teams" }]]) });
+  await openWeekOf(app, "Weekly sync");
+  app.run(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes("Weekly sync")).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))`);
+  app.run(`[...document.querySelectorAll(".ev-menu button")].find((b) => b.textContent === "Details").click()`);
+  await wait(20);
+  const lines = app.get(`[...document.querySelectorAll("#cal-peek .pk-line")].map((l) => l.textContent)`);
+  assert.ok(lines.includes("Riunione di Microsoft Teams"), lines.join(" | "));
+  assert.ok(!lines.some((l) => l.includes(LINK)));
+});
