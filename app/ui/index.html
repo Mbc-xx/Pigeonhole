@@ -165,14 +165,7 @@
           <input id="cal-search" type="search" placeholder="Search events" title="Finds the events with these words in the title or the description (/)" autocomplete="off" spellcheck="false" aria-label="Search events">
         </div>
         <button type="button" id="cal-refresh" class="icon-btn" title="Read the calendars again"><svg class="icon"><use href="#i-refresh"/></svg></button>
-        <button type="button" id="cal-weekends" class="cal-weekends" aria-pressed="true">Weekend</button>
-        <div class="segmented" role="radiogroup" aria-label="View">
-          <button type="button" role="radio" data-cal-view="day" title="Day (D)">Day</button>
-          <button type="button" role="radio" data-cal-view="week" title="Week (W)">Week</button>
-          <button type="button" role="radio" data-cal-view="2weeks" title="Two weeks (X)">2 weeks</button>
-          <button type="button" role="radio" data-cal-view="month" title="Month (M)">Month</button>
-          <button type="button" role="radio" data-cal-view="agenda" title="Agenda (A)">Agenda</button>
-        </div>
+        <button type="button" id="cal-view-menu" class="cal-view-btn" aria-haspopup="menu" aria-expanded="false" title="View: day, week, month… and the weekend"><span id="cal-view-label">Week</span><svg class="icon"><use href="#i-chevron"/></svg></button>
       </div>
       <button id="open-security" class="icon-btn bell-btn" title="Security of the app's components"><svg class="icon"><use href="#i-bell"/></svg><span id="security-count" class="bell-count"></span></button>
       <button id="open-settings" class="icon-btn" title="Settings"><svg class="icon"><use href="#i-settings"/></svg></button>

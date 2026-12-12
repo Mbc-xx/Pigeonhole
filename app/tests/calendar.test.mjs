@@ -469,3 +469,25 @@ test("with an email open, the top bar's search first puts the email aside", asyn
   app.$("search").click();
   assert.ok(app.$("composer").classList.contains("minimized"), "the search would filter a board nobody sees");
 });
+
+test("one View menu: the views with their keys, then the weekend", async () => {
+  const day = nextWorkday();
+  const app = await openApp({ handlers: fakeCalendar(day) });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.run(`local.set("cal-view", "week")`);
+  app.$("nav-calendar").click();
+  await app.until(() => app.$("cal-view-label").textContent === "Week", "the view's name on the button");
+  app.$("cal-view-menu").click();
+  const lines = app.get(`[...document.querySelectorAll(".view-menu button")].map((b) => [b.textContent, b.getAttribute("aria-checked")])`);
+  assert.deepEqual(lines, [["DayD", "false"], ["WeekW", "true"], ["2 weeksX", "false"], ["MonthM", "false"], ["AgendaA", "false"], ["Show weekendsE", "true"]]);
+  assert.equal(app.$("cal-view-menu").getAttribute("aria-expanded"), "true");
+  app.run(`[...document.querySelectorAll(".view-menu button")][3].click()`);
+  await wait(20);
+  assert.equal(app.$("cal-view-label").textContent, "Month");
+  assert.equal(app.get(`!!document.querySelector(".view-menu")`), false, "the menu closes");
+  // The weekend from the same menu.
+  app.$("cal-view-menu").click();
+  app.run(`[...document.querySelectorAll(".view-menu button")].at(-1).click()`);
+  await wait(20);
+  assert.equal(app.get(`local.get("cal-weekends")`), "0", "weekends hidden");
+});
