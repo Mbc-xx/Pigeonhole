@@ -438,11 +438,10 @@
     let t;
     if (ui.view === "day") t = fmt(a, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     else if (ui.view === "month") t = fmt(a, { month: "long", year: "numeric" });
-    // In the order the language writes dates: "December 7 – 13, 2026", "7–13 dicembre 2026".
-    else {
-      const range = new Intl.DateTimeFormat(undefined, { day: "numeric", month: a.getMonth() === last.getMonth() ? "long" : "short", year: "numeric" });
-      t = range.formatRange ? range.formatRange(a, last) : `${range.format(a)} – ${range.format(last)}`;
-    }
+    // Written like the day names above it (same language): "7–13 December 2026",
+    // "28 Dec – 3 Jan 2027". A range formatter may pick another language.
+    else if (a.getMonth() === last.getMonth()) t = `${a.getDate()}–${last.getDate()} ${fmt(last, { month: "long", year: "numeric" })}`;
+    else t = `${fmt(a, { day: "numeric", month: "short", ...(a.getFullYear() !== last.getFullYear() ? { year: "numeric" } : {}) })} – ${fmt(last, { day: "numeric", month: "short", year: "numeric" })}`;
     $("cal-title").textContent = t;
     for (const b of document.querySelectorAll("[data-cal-view]")) {
       b.classList.toggle("active", b.dataset.calView === ui.view);

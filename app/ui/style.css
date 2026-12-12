@@ -1527,7 +1527,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 #cal-title { flex: 0 1 auto; min-width: 128px; }
 /* Narrow windows: the search folds to its icon (it opens when clicked), the weekend
    switch goes, the section switch keeps its icons, and the rarer views keep their keys. */
-@media (max-width: 1150px) { .cal-toolbar .cal-weekends { display: none; } }
+@media (max-width: 1250px) { .cal-toolbar .cal-weekends { display: none; } }
+@media (max-width: 800px) { .cal-toolbar .segmented button { padding: 4px 6px; } #cal-title { min-width: 72px; } }
 @media (max-width: 1320px) {
   .topbar .cal-toolbar .cal-search { flex: 0 0 34px; min-width: 34px; transition: flex-basis 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
   .topbar .cal-toolbar .cal-search input::placeholder { color: transparent; }
@@ -1544,7 +1545,8 @@ body.resizing { cursor: col-resize; user-select: none; }
   #cal-title { min-width: 96px; font-size: 15px; }
 }
 .cal-step { display: flex; }
-.cal-toolbar .primary .icon { margin-right: 4px; }
+/* New event: a plus beside Today, so the sidebar can close and the week take the window */
+#cal-new { padding: 5px 8px; display: inline-flex; align-items: center; justify-content: center; }
 .cal-main { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 14px 16px 16px; background: var(--card); border: var(--hairline) solid var(--edge); border-radius: var(--r-l); overflow: hidden; box-shadow: var(--shadow-card); }
 
 /* ---------- time grid (day and week) ---------- */
@@ -1874,8 +1876,6 @@ body:has(#sidebar.collapsed) .draft-dot { position: absolute; top: 3px; right: 3
 /* An email being written sits under the top bar, so the sections stay in reach */
 body:has(#composer:not([hidden]):not(.minimized)):not(:has(#reader:not([hidden]), #settings:not([hidden]))) .topbar { position: relative; z-index: 21; background: var(--bg); }
 body:has(#composer:not([hidden]):not(.minimized)):not(:has(#reader:not([hidden]), #settings:not([hidden]))) #composer { top: var(--topbar-h, 54px); }
-/* A put-aside email does not cover the calendar's last hours */
-body:has(#composer.minimized:not([hidden])) #board-screen.calendar-mode .cal-main { margin-bottom: 56px; }
 .cal-wrap { display: flex; flex-direction: column; min-width: 0; }
 .cal-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cal-view[hidden], .cal-empty[hidden], .cal-side[hidden] { display: none; }
