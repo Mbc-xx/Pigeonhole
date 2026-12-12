@@ -136,41 +136,68 @@
   <section id="board-screen" class="screen" hidden>
     <header class="topbar">
       <button id="toggle-sidebar" class="icon-btn" title="Expand/collapse the sidebar (Ctrl/⌘+B)"><svg class="icon"><use href="#i-sidebar"/></svg></button>
-      <nav id="account-rail" class="account-rail" aria-label="Accounts"></nav>
-      <div id="sync" class="sync" data-level="busy"><span class="sync-light"></span><span id="sync-status" class="muted"></span></div>
-      <div id="today" class="today" hidden></div>
-      <div class="spacer"></div>
-      <div class="search-box">
+      <nav id="sections" class="sec-switch" aria-label="Section">
+        <button type="button" id="nav-mail" class="active" aria-current="page" title="Mail (⌘1)" aria-label="Mail"><svg class="icon"><use href="#i-envelope"/></svg><span class="label">Mail</span><span id="draft-dot" class="draft-dot" hidden></span></button>
+        <button type="button" id="nav-calendar" title="Calendar (⌘2)" aria-label="Calendar" hidden><svg class="icon"><use href="#i-calendar"/></svg><span class="label">Calendar</span></button>
+      </nav>
+      <span id="section-said" class="sr-only" aria-live="polite"></span>
+      <nav id="account-rail" class="account-rail mail-only" aria-label="Accounts"></nav>
+      <div id="sync" class="sync mail-only" data-level="busy"><span class="sync-light"></span><span id="sync-status" class="muted"></span></div>
+      <div id="today" class="today mail-only" hidden></div>
+      <div class="spacer mail-only"></div>
+      <div class="search-box mail-only">
         <svg class="icon"><use href="#i-search"/></svg>
         <button type="button" id="search-token" class="search-token" title="Show all the emails again" hidden><span id="search-token-text"></span><span class="search-token-x" aria-hidden="true">×</span></button>
         <input id="search" type="search" placeholder="Search mail · Enter searches every folder" title="Words filter the lists as you type; Enter searches every folder.&#10;from:anna  to:tom  subject:invoice  from:&quot;Rachel Green&quot;&#10;after:2026-10-01  before:31/10/2026  date:2026-10 (a day, a month or a year; both ends included)" autocomplete="off" spellcheck="false" aria-label="Search emails">
       </div>
-      <button id="refresh" class="icon-btn" title="Refresh all columns and reset their widths"><svg class="icon"><use href="#i-refresh"/></svg></button>
+      <button id="refresh" class="icon-btn mail-only" title="Refresh all columns and reset their widths"><svg class="icon"><use href="#i-refresh"/></svg></button>
+      <div id="cal-toolbar" class="cal-toolbar cal-only">
+        <button type="button" id="cal-today" title="Today (T)">Today</button>
+        <div class="cal-step">
+          <button type="button" id="cal-prev" class="icon-btn" title="Previous (←)"><svg class="icon"><use href="#i-back"/></svg></button>
+          <button type="button" id="cal-next" class="icon-btn" title="Next (→)"><svg class="icon"><use href="#i-chevron"/></svg></button>
+        </div>
+        <h2 id="cal-title"></h2>
+        <span class="spacer"></span>
+        <div class="search-box cal-search">
+          <svg class="icon"><use href="#i-search"/></svg>
+          <input id="cal-search" type="search" placeholder="Search events" title="Finds the events with these words in the title or the description (/)" autocomplete="off" spellcheck="false" aria-label="Search events">
+        </div>
+        <button type="button" id="cal-refresh" class="icon-btn" title="Read the calendars again"><svg class="icon"><use href="#i-refresh"/></svg></button>
+        <button type="button" id="cal-weekends" class="cal-weekends" aria-pressed="true">Weekend</button>
+        <div class="segmented" role="radiogroup" aria-label="View">
+          <button type="button" role="radio" data-cal-view="day" title="Day (D)">Day</button>
+          <button type="button" role="radio" data-cal-view="week" title="Week (W)">Week</button>
+          <button type="button" role="radio" data-cal-view="2weeks" title="Two weeks (X)">2 weeks</button>
+          <button type="button" role="radio" data-cal-view="month" title="Month (M)">Month</button>
+          <button type="button" role="radio" data-cal-view="agenda" title="Agenda (A)">Agenda</button>
+        </div>
+      </div>
       <button id="open-security" class="icon-btn bell-btn" title="Security of the app's components"><svg class="icon"><use href="#i-bell"/></svg><span id="security-count" class="bell-count"></span></button>
       <button id="open-settings" class="icon-btn" title="Settings"><svg class="icon"><use href="#i-settings"/></svg></button>
     </header>
     <div class="body-row">
       <aside id="sidebar" class="sidebar">
-        <button id="compose" class="primary compose-btn" title="Write a new email"><svg class="icon"><use href="#i-compose"/></svg><span class="label">New email</span></button>
-        <div class="filters">
+        <button id="cal-new" class="primary compose-btn cal-only" title="New event (N)"><svg class="icon"><use href="#i-plus"/></svg><span class="label">New event</span></button>
+        <button id="compose" class="primary compose-btn mail-only" title="Write a new email"><svg class="icon"><use href="#i-compose"/></svg><span class="label">New email</span></button>
+        <div class="filters mail-only">
           <button id="only-important" class="filter-btn" aria-pressed="false" title="Important only: emails from people you know; newsletters and notifications are hidden"><svg class="icon"><use href="#i-important"/></svg><span id="count-important" class="filter-count"></span></button>
           <button id="only-unread" class="filter-btn" aria-pressed="false" title="Unread only"><svg class="icon"><use href="#i-envelope"/></svg><span id="count-unread" class="filter-count"></span></button>
         </div>
-        <button id="nav-board" class="nav-item active" title="Board"><svg class="icon"><use href="#i-board"/></svg><span class="label">Board</span></button>
-        <button id="nav-all" class="nav-item" title="All Mail"><svg class="icon"><use href="#i-allmail"/></svg><span class="label">All Mail</span></button>
-        <button id="nav-calendar" class="nav-item" title="Calendar: your Google and Microsoft 365 calendars side by side" hidden><svg class="icon"><use href="#i-calendar"/></svg><span class="label">Calendar</span></button>
+        <button id="nav-board" class="nav-item active mail-only" title="Board"><svg class="icon"><use href="#i-board"/></svg><span class="label">Board</span></button>
+        <button id="nav-all" class="nav-item mail-only" title="All Mail"><svg class="icon"><use href="#i-allmail"/></svg><span class="label">All Mail</span></button>
         <div id="cal-side" class="cal-side cal-only" hidden>
           <div id="mini-month" class="mini-month" aria-label="Pick a day"></div>
           <div id="cal-list" class="cal-list"></div>
           <div id="cal-sync" class="cal-sync small"></div>
         </div>
-        <div id="side-tabs" class="side-tabs" hidden>
+        <div id="side-tabs" class="side-tabs mail-only" hidden>
           <button type="button" data-side="folders" class="active">Folders</button>
           <button type="button" data-side="tasks" title="Tasks (Jira and the like) linked to emails">Tasks</button>
         </div>
-        <div id="folders-title" class="nav-title muted">Folders</div>
-        <nav id="folder-list"></nav>
-        <div id="task-pane" class="task-pane" hidden>
+        <div id="folders-title" class="nav-title muted mail-only">Folders</div>
+        <nav id="folder-list" class="mail-only"></nav>
+        <div id="task-pane" class="task-pane mail-only" hidden>
           <input id="task-filter" type="search" placeholder="Find a task" autocomplete="off" spellcheck="false" aria-label="Find a task">
           <nav id="task-list"></nav>
         </div>
@@ -187,29 +214,6 @@
           <div id="cal-empty-buttons" class="settings-buttons"></div>
         </div>
         <div id="cal-view" class="cal-view" hidden>
-          <div class="cal-toolbar">
-            <button type="button" id="cal-today" title="Today (T)">Today</button>
-            <div class="cal-step">
-              <button type="button" id="cal-prev" class="icon-btn" title="Previous (←)"><svg class="icon"><use href="#i-back"/></svg></button>
-              <button type="button" id="cal-next" class="icon-btn" title="Next (→)"><svg class="icon"><use href="#i-chevron"/></svg></button>
-            </div>
-            <h2 id="cal-title"></h2>
-            <span class="spacer"></span>
-            <div class="search-box cal-search">
-              <svg class="icon"><use href="#i-search"/></svg>
-              <input id="cal-search" type="search" placeholder="Search events" title="Finds the events with these words in the title or the description (/)" autocomplete="off" spellcheck="false" aria-label="Search events">
-            </div>
-            <button type="button" id="cal-refresh" class="icon-btn" title="Read the calendars again"><svg class="icon"><use href="#i-refresh"/></svg></button>
-            <button type="button" id="cal-weekends" class="cal-weekends" aria-pressed="true">Weekend</button>
-            <div class="segmented" role="radiogroup" aria-label="View">
-              <button type="button" role="radio" data-cal-view="day" title="Day (D)">Day</button>
-              <button type="button" role="radio" data-cal-view="week" title="Week (W)">Week</button>
-              <button type="button" role="radio" data-cal-view="2weeks" title="Two weeks (X)">2 weeks</button>
-              <button type="button" role="radio" data-cal-view="month" title="Month (M)">Month</button>
-              <button type="button" role="radio" data-cal-view="agenda" title="Agenda (A)">Agenda</button>
-            </div>
-            <button type="button" id="cal-new" class="primary" title="New event (N)"><svg class="icon"><use href="#i-plus"/></svg>New event</button>
-          </div>
           <main id="cal-main" class="cal-main"></main>
         </div>
       </div>
@@ -322,7 +326,7 @@
             <textarea id="quick-reply-text" rows="2" spellcheck="true"></textarea>
             <div class="quick-reply-bar">
               <button type="button" id="quick-reply-templates" class="icon-btn" title="Saved replies"><svg class="icon"><use href="#i-snippet"/></svg></button>
-              <button type="button" id="quick-reply-avail" class="avail-toggle" title="Your calendar beside the email (⌘⇧A): opens the full editor" hidden><svg class="icon"><use href="#i-calendar"/></svg><span>Calendar</span></button>
+              <button type="button" id="quick-reply-avail" class="avail-toggle" title="Your free times beside the email (⌘⇧A): opens the full editor" hidden><svg class="icon"><use href="#i-calendar"/></svg><span>Free times</span></button>
               <span class="spacer"></span>
               <button type="button" id="quick-reply-open" title="Continue in the full editor (formatting, attachments, recipients)">Open in editor</button>
               <button type="button" id="quick-reply-send" class="primary" title="Send the reply (⌘↵)">Send</button>
@@ -340,7 +344,7 @@
     <form id="compose-form" class="reader composer">
       <header class="reader-head">
         <h2 id="compose-title">New email</h2>
-        <button type="button" id="avail-toggle" class="avail-toggle" aria-pressed="false" title="Your calendar beside the email (⌘⇧A)"><svg class="icon"><use href="#i-calendar"/></svg><span>Calendar</span></button>
+        <button type="button" id="avail-toggle" class="avail-toggle" aria-pressed="false" title="Your free times beside the email, to offer them (⌘⇧A)"><svg class="icon"><use href="#i-calendar"/></svg><span>Free times</span></button>
         <button type="button" id="compose-minimize" class="icon-btn" title="Minimize: keep writing later, read other emails meanwhile"><svg class="icon"><use href="#i-minimize"/></svg></button>
         <button type="button" id="compose-close" class="icon-btn" title="Close"><svg class="icon"><use href="#i-close"/></svg></button>
       </header>

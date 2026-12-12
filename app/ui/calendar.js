@@ -226,11 +226,26 @@
   const showWeekends = () => local.get("cal-weekends") !== "0";
   const shownDays = (dates) => (showWeekends() || dates.length === 1 ? dates : dates.filter(isWorkday));
 
+  /// The top bar's switch says which section is shown; the mail's own sidebar entry
+  /// stays lit, so coming back finds the mail as it was left.
+  function markSection(cal) {
+    for (const [id, on] of [["nav-mail", !cal], ["nav-calendar", cal]]) {
+      $(id).classList.toggle("active", on);
+      if (on) $(id).setAttribute("aria-current", "page");
+      else $(id).removeAttribute("aria-current");
+    }
+  }
+
   async function openCalendar() {
+    const was = isOpen();
+    // An email being written is put aside, saved, and comes back with the mail.
+    if (composerUp()) {
+      draftLeft = true;
+      minimizeComposer(true);
+    }
     $("board-screen").classList.add("calendar-mode");
-    for (const id of ["nav-board", "nav-all"]) $(id).classList.remove("active");
-    for (const b of document.querySelectorAll("#folder-list .nav-item.active")) b.classList.remove("active");
-    $("nav-calendar").classList.add("active");
+    markSection(true);
+    if (!was) $("section-said").textContent = "Calendar";
     if (!C.settings) await loadSettings().catch(() => {});
     renderShell();
     if (!connected()) return;
@@ -242,8 +257,28 @@
   function closeCalendar() {
     if (!isOpen()) return;
     $("board-screen").classList.remove("calendar-mode");
-    $("nav-calendar").classList.remove("active");
+    markSection(false);
     closePeek();
+    $("section-said").textContent = "Mail";
+  }
+
+  // ---------- Mail and Calendar, two sections ----------
+  /// An email was open when the mail was left: it opens again on the way back.
+  let draftLeft = false;
+  const composerUp = () => !$("composer").hidden && !composerMinimized();
+  function showMail() {
+    if (!isOpen()) {
+      if (composerUp()) minimizeComposer(true);
+      return;
+    }
+    const reopen = draftLeft;
+    draftLeft = false;
+    closeCalendar();
+    if (reopen && !$("composer").hidden && composerMinimized()) minimizeComposer(false);
+  }
+  function showCalendarSection() {
+    if (isOpen() && composerUp()) minimizeComposer(true);
+    else openCalendar();
   }
 
   /// With no calendar connected, the view says how to connect one.
@@ -2688,7 +2723,34 @@
   document.querySelector('.tabs .tab[data-tab="calendar"]').addEventListener("click", renderCalendarSettings);
 
   // ---------- wiring ----------
-  $("nav-calendar").addEventListener("click", openCalendar);
+  $("nav-calendar").addEventListener("click", showCalendarSection);
+  $("nav-mail").addEventListener("click", showMail);
+  // ⌘1 the mail, ⌘2 the calendar, from anywhere but a dialog.
+  addEventListener("keydown", (ev) => {
+    if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.shiftKey || (ev.key !== "1" && ev.key !== "2")) return;
+    if ($("board-screen").hidden || dialogOpen() || !$("settings").hidden || !$("reader").hidden) return;
+    if (ev.key === "2" && $("nav-calendar").hidden) return;
+    ev.preventDefault();
+    (ev.key === "1" ? showMail : showCalendarSection)();
+  });
+  // With an email open, the top bar's other controls first put it aside: a search
+  // typed there would filter a board nobody sees.
+  document.querySelector(".topbar").addEventListener(
+    "click",
+    (ev) => {
+      if (!composerUp() || ev.target.closest("#sections, #toggle-sidebar, #open-security, #open-settings")) return;
+      draftLeft = false;
+      minimizeComposer(true);
+    },
+    true,
+  );
+  // The email sits under the top bar: its height is where the email starts.
+  new ResizeObserver(() => document.body.style.setProperty("--topbar-h", document.querySelector(".topbar").offsetHeight + "px")).observe(document.querySelector(".topbar"));
+  // A dot on Mail says an email is being written.
+  new MutationObserver(() => {
+    $("draft-dot").hidden = $("composer").hidden;
+    $("nav-mail").setAttribute("aria-label", $("composer").hidden ? "Mail" : "Mail, an email is being written");
+  }).observe($("composer"), { attributes: true, attributeFilter: ["hidden"] });
   // Anything else in the sidebar goes back to the mail.
   for (const id of ["nav-board", "nav-all", "folder-list", "task-list"]) $(id).addEventListener("click", closeCalendar, true);
   for (const b of document.querySelectorAll("[data-cal-view]")) b.onclick = () => setView(b.dataset.calView);
@@ -2887,7 +2949,7 @@
           return close();
         }
       }
-      if (!isOpen() || dialogOpen() || !$("composer").hidden || !$("settings").hidden) return;
+      if (!isOpen() || dialogOpen() || composerUp() || !$("settings").hidden) return;
       const typing = ev.target.closest?.("input, textarea, select, [contenteditable='true']");
       if (typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const k = ev.key.toLowerCase();

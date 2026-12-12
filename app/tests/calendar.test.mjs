@@ -417,3 +417,55 @@ test("an event opens with the keyboard and the focus comes back to it", async ()
   assert.ok(app.$("cal-peek").hidden);
   assert.ok(app.get(`document.activeElement === __box || document.activeElement.textContent.includes("Keyboard check")`), "back on the card");
 });
+
+test("Mail and Calendar are two sections: an email being written is put aside and opens again on the way back", async () => {
+  const day = nextWorkday();
+  const app = await openApp({ handlers: fakeCalendar(day) });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  const section = () => app.get(`document.getElementById("board-screen").classList.contains("calendar-mode") ? "calendar" : "mail"`);
+  assert.equal(app.$("nav-mail").getAttribute("aria-current"), "page", "the mail is the section shown");
+  // Writing an email, then the calendar: the email goes aside, nothing is closed.
+  app.$("compose").click();
+  await wait(20);
+  app.$("compose-subject").value = "Workshop dates";
+  assert.equal(app.$("draft-dot").hidden, false, "a dot on Mail says an email is being written");
+  app.$("nav-calendar").click();
+  await wait(30);
+  assert.equal(section(), "calendar");
+  assert.equal(app.$("nav-calendar").getAttribute("aria-current"), "page");
+  assert.ok(app.$("composer").classList.contains("minimized") && !app.$("composer").hidden, "the email is put aside, not closed");
+  assert.equal(app.$("compose-title").textContent, "Workshop dates", "the tab shows its subject");
+  // Back to the mail: the email opens again where it was, and the board is as it was.
+  app.$("nav-mail").click();
+  await wait(20);
+  assert.equal(section(), "mail");
+  assert.ok(!app.$("composer").classList.contains("minimized"), "the email opens again");
+  assert.ok(app.$("nav-board").classList.contains("active"), "the board is still the mail's view");
+  // ⌘2 and ⌘1 do the same from the keyboard.
+  const key = (k) => app.run(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "${k}", metaKey: true, bubbles: true }))`);
+  key("2");
+  await wait(30);
+  assert.equal(section(), "calendar");
+  assert.ok(app.$("composer").classList.contains("minimized"));
+  key("1");
+  await wait(20);
+  assert.equal(section(), "mail");
+  assert.ok(!app.$("composer").classList.contains("minimized"));
+  // An email put aside by hand stays aside when coming back.
+  app.$("compose-minimize").click();
+  key("2");
+  await wait(30);
+  key("1");
+  await wait(20);
+  assert.ok(app.$("composer").classList.contains("minimized"), "it was already aside: it stays a tab");
+});
+
+test("with an email open, the top bar's search first puts the email aside", async () => {
+  const day = nextWorkday();
+  const app = await openApp({ handlers: fakeCalendar(day) });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.$("compose").click();
+  await wait(20);
+  app.$("search").click();
+  assert.ok(app.$("composer").classList.contains("minimized"), "the search would filter a board nobody sees");
+});
