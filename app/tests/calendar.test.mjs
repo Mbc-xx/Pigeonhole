@@ -184,6 +184,7 @@ test("an invitation shows its day before answering, and is added with the organi
   assert.ok(!app.$("invite-day").hidden);
   assert.match(app.$("invite-day").textContent, /At the same time: \[M\] Offer review, 10:00 – 11:00/);
   assert.match(app.get(`document.querySelector("#invite-day .inv-own").textContent`), /Project kick-off/);
+  assert.ok(app.get(`(() => { const own = document.querySelector("#invite-day .inv-own"); return [...own.parentNode.children].indexOf(own) === own.parentNode.children.length - 1; })()`), "the invitation lies on the rest");
   assert.ok(!/Supplier call/.test(app.$("invite-day").textContent), "others' events stay out");
   await show(invite("12:00", "13:00"));
   assert.match(app.$("invite-day").textContent, /You are free at that time/);
@@ -288,4 +289,131 @@ test("a calendar account is removed from the settings, after the app's own quest
   answer("Remove");
   await app.until(() => !app.document.querySelector("#cal-conns .cal-conn"), "the account gone");
   assert.equal(app.called("calendar_disconnect")[0].conn, CONN);
+});
+
+test("an event is copied to another calendar with its time, place, notes and meeting link, not its guests", async () => {
+  const day = nextWorkday();
+  const LINK = "https://teams.microsoft.com/l/meetup-join/abc";
+  const MINE = "calendar:microsoft:me@work.example";
+  const fake = fakeCalendar(day, [["t", "[M] Supplier visit", 9, 10, { location: "Room 4", notes: "Bring the samples", meet_url: LINK, meet_kind: "teams", attendees: [{ name: "Ann", email: "ann@acme.example", response: "accepted", me: false, organizer: false, optional: false }] }]]);
+  const withMine = () => {
+    const snap = fake.calendar_cached();
+    snap.calendars.push({ conn: MINE, id: "work", name: "Work", color: "#3b7be0", read_only: false, primary: true, meet: "teams", meet_provider: "teamsForBusiness" });
+    // My own event lives in my Microsoft calendar; the shared one is Google's.
+    const t = snap.events.find((e) => e.id === "t");
+    Object.assign(t, { conn: MINE, calendar: "work" });
+    return snap;
+  };
+  const saved = [];
+  const app = await openApp({ handlers: { ...fake, calendar_cached: withMine, calendar_sync: withMine, calendar_save_event: (a) => void saved.push(a) } });
+  await openWeekOf(app, "Supplier visit");
+  app.run(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes("Supplier visit")).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))`);
+  app.run(`[...document.querySelectorAll(".ev-menu button")].find((b) => b.textContent === "Copy to a calendar…").click()`);
+  await wait(20);
+  assert.equal(app.$("ev-heading").textContent, "Copy the event");
+  assert.ok(!app.$("ev-copy-note").hidden);
+  assert.ok(!/Overlaps/.test(app.$("cal-editor").textContent), "not with the event it is copied from");
+  const title = app.$("ev-title");
+  assert.equal(app.document.activeElement, title);
+  assert.equal([title.selectionStart, title.selectionEnd].join(), `${title.value.length},${title.value.length}`, "the caret at the end of the title");
+  assert.match(app.$("ev-copy-note").textContent, /^Copied from Work · Microsoft 365\./);
+  assert.match(app.$("ev-save").textContent, /^Copy to /);
+  title.value = "[M] Visit from the supplier";
+  app.run(`document.getElementById("ev-form").requestSubmit()`);
+  await app.until(() => saved.length && app.$("cal-editor").hidden, "the copy saved");
+  const { conn, calendar, change, input } = saved[0];
+  assert.deepEqual([conn, calendar, JSON.stringify(change)], [CONN, SHARED, "{}"], "into the other calendar, as a new event");
+  assert.deepEqual([input.title, input.location, input.notes, input.meet, input.link], ["[M] Visit from the supplier", "Room 4", "Bring the samples", "link", LINK]);
+  assert.equal(JSON.stringify(input.attendees), "[]");
+  assert.match(String(input.start), /T09:00/);
+  assert.match(String(input.end), /T10:00/);
+  assert.equal(app.run(`local.get("cal-copy-to")`), `${CONN}|${SHARED}`);
+});
+
+test("changing the calendar of an event says it moves it, and can make a copy instead; a copy can be undone", async () => {
+  const day = nextWorkday();
+  const fake = fakeCalendar(day, [["t", "[M] Supplier visit", 9, 10, { attendees: [{ name: "Ann", email: "ann@acme.example", response: "accepted", me: false, organizer: false, optional: false }] }]]);
+  const withTwo = () => {
+    const snap = fake.calendar_cached();
+    snap.calendars.push({ conn: CONN, id: "second", name: "Second", color: "#3b7be0", read_only: false, primary: false, meet: "" });
+    return snap;
+  };
+  const saved = [];
+  const deleted = [];
+  const app = await openApp({
+    handlers: { ...fake, calendar_cached: withTwo, calendar_sync: withTwo, calendar_save_event: (a) => (saved.push(a), { id: "new1" }), calendar_delete_event: (a) => void deleted.push(a) },
+  });
+  await openWeekOf(app, "Supplier visit");
+  app.run(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes("Supplier visit")).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))`);
+  assert.deepEqual(app.get(`[...document.querySelectorAll(".ev-menu button")].map((b) => b.textContent)`), ["Details", "Edit", "Copy to a calendar…", "Delete"]);
+  assert.ok(app.get(`[...document.querySelectorAll("#cal-main .ev.selected")].some((b) => b.textContent.includes("Supplier visit"))`), "the card the menu is about");
+  app.run(`[...document.querySelectorAll(".ev-menu button")].find((b) => b.textContent === "Edit").click()`);
+  await wait(20);
+  assert.ok(app.$("ev-move-note").hidden);
+  assert.equal(app.$("ev-save").textContent, "Save");
+  app.run(`[...document.querySelectorAll("#ev-cal-pick .cal-opt")].find((b) => b.textContent.startsWith("Second")).click()`);
+  assert.ok(!app.$("ev-move-note").hidden);
+  assert.match(app.$("ev-move-note").textContent, /guests get a new invitation/);
+  assert.equal(app.$("ev-save").textContent, "Move to Second");
+  app.$("ev-make-copy").click();
+  assert.equal(app.$("ev-heading").textContent, "Copy the event");
+  assert.ok(app.$("ev-move-note").hidden);
+  assert.equal(app.$("ev-save").textContent, "Copy to Second");
+  app.run(`document.getElementById("ev-form").requestSubmit()`);
+  await app.until(() => saved.length && app.$("cal-editor").hidden, "the copy saved");
+  assert.equal(deleted.length, 0, "the original stays");
+  assert.equal(JSON.stringify(saved[0].change), "{}");
+  assert.equal(JSON.stringify(saved[0].input.attendees), "[]");
+  assert.match(app.$("toast").textContent, /Copied to Second/);
+  app.run(`[...document.querySelectorAll("#toast button")].find((b) => b.textContent === "Undo").click()`);
+  await app.until(() => deleted.length, "the copy removed");
+  assert.deepEqual([deleted[0].calendar, deleted[0].id], ["second", "new1"]);
+});
+
+test("a failed save says why in plain words and keeps the editor open", async () => {
+  const app = await openApp({ handlers: { ...fakeCalendar(nextWorkday()), calendar_save_event: () => Promise.reject("HTTP 401 Unauthorized: token expired") } });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.$("nav-calendar").click();
+  await wait(20);
+  app.run(`document.getElementById("cal-new").click()`);
+  await wait(20);
+  app.$("ev-title").value = "Plan";
+  app.run(`document.getElementById("ev-form").requestSubmit()`);
+  await app.until(() => /sign in again/.test(app.$("toast").textContent), "the reason");
+  assert.match(app.$("toast").textContent, /Your event is still here/);
+  assert.ok(!app.$("cal-editor").hidden);
+});
+
+test("the details show the place without the meeting link, which is on the Join button", async () => {
+  const LINK = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=x";
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["t", "[M] Weekly sync", 9, 10, { location: `Riunione di Microsoft Teams ${LINK}`, meet_url: LINK, meet_kind: "teams" }]]) });
+  await openWeekOf(app, "Weekly sync");
+  app.run(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes("Weekly sync")).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))`);
+  app.run(`[...document.querySelectorAll(".ev-menu button")].find((b) => b.textContent === "Details").click()`);
+  await wait(20);
+  const lines = app.get(`[...document.querySelectorAll("#cal-peek .pk-line")].map((l) => l.textContent)`);
+  assert.ok(lines.includes("Riunione di Microsoft Teams"), lines.join(" | "));
+  assert.ok(!lines.some((l) => l.includes(LINK)));
+});
+
+test("three events at the same time: two side by side, the third lies on them below their titles", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["a", "[M] Call with Daniel", 12, 13], ["b", "[M] Lunch order", 12, 12.5], ["c", "[M] Print proofs", 12.25, 13]]) });
+  const at = await openWeekOf(app, "Call with Daniel");
+  const [a, b, c] = ["Call with Daniel", "Lunch order", "Print proofs"].map(at);
+  assert.deepEqual([a.w, b.w], [0.5, 0.5]);
+  assert.ok(c.x > 0 && c.x < 0.5 && c.w > 0.5, "the third is indented and wide");
+  assert.ok(c.top >= a.top + 15, "below the titles it lies on");
+});
+
+test("an event opens with the keyboard and the focus comes back to it", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["k", "[M] Keyboard check", 10, 11]]) });
+  await openWeekOf(app, "Keyboard check");
+  app.run(`window.__box = [...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes("Keyboard check")); __box.focus(); __box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+  assert.equal(app.get(`__box.getAttribute("role") + " " + __box.tabIndex`), "button 0");
+  assert.ok(!app.$("cal-peek").hidden);
+  assert.ok(app.get(`document.getElementById("cal-peek").contains(document.activeElement)`), "the keys go on in the popup");
+  app.run(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+  await wait(10);
+  assert.ok(app.$("cal-peek").hidden);
+  assert.ok(app.get(`document.activeElement === __box || document.activeElement.textContent.includes("Keyboard check")`), "back on the card");
 });

@@ -304,9 +304,10 @@ function describeWhen(inv) {
   const e = icsDate(inv.end);
   const day = s.date.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   if (s.allDay) return day + " (all day)";
-  const time = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  // 24-hour, like every time in the calendar.
+  const time = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const sameDay = e && e.date.toDateString() === s.date.toDateString();
-  return `${day}, ${time(s.date)}${e ? " – " + (sameDay ? time(e.date) : e.date.toLocaleString()) : ""}${s.unknownZone ? ` (organizer's time, ${s.unknownZone})` : ""}`;
+  return `${day}, ${time(s.date)}${e ? " – " + (sameDay ? time(e.date) : `${e.date.toLocaleDateString(undefined, { day: "numeric", month: "long" })}, ${time(e.date)}`) : ""}${s.unknownZone ? ` (organizer's time, ${s.unknownZone})` : ""}`;
 }
 
 function renderInvite(inv) {

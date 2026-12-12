@@ -3,7 +3,7 @@
   --panel: #e7e9ee;
   --card: #ffffff;
   --text: #1c1f24;
-  --muted: #6b7280;
+  --muted: #636a75;
   --border: #d5d8de;
   --accent: #2f5d8a;
   --accent-text: #ffffff;
@@ -782,7 +782,7 @@ button:disabled { opacity: 0.6; cursor: default; }
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 .composer #compose-body { padding: 12px 14px; background: var(--mail-bg); color: var(--mail-text); caret-color: var(--accent); }
-.compose-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+.compose-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; }
 .compose-foot .spacer, .settings-buttons .spacer { flex: 1; }
 .settings-card h2 { margin: 0; }
 .settings-card textarea { font: inherit; font-weight: normal; resize: vertical; }
@@ -1257,14 +1257,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 .inv-say { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; }
 .inv-say .icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--accent); }
 .inv-say.busy .icon { color: var(--error); }
-.inv-head .link-btn { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.inv-head .link-btn { margin-left: auto; font-size: 12.5px; font-weight: 600; color: color-mix(in srgb, var(--accent-ink) 72%, var(--text)); white-space: nowrap; }
 .inv-allday { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 48px; }
 .inv-allday .ev-allday { max-width: 220px; }
 .inv-grid { position: relative; overflow: hidden; border-radius: var(--r-s); background: var(--card); }
 .inv-hour { position: absolute; left: 0; right: 0; padding: 1px 0 0 8px; border-top: var(--hairline) solid var(--edge); color: var(--muted); font-size: 10.5px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .inv-hour:first-child { border-top: 0; }
 .inv-col { position: absolute; inset: 0 6px 0 48px; }
-.ev.inv-own { background: color-mix(in srgb, var(--accent) 30%, var(--card)); border: 2px dashed var(--accent); color: var(--text); cursor: default; }
+.ev.inv-own { z-index: 3; background: color-mix(in srgb, var(--accent) 30%, var(--card)); border: 2px dashed var(--accent); color: var(--text); cursor: default; }
 
 .toast {
   position: fixed;
@@ -1501,7 +1501,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .mini-grid .dow { color: var(--muted); font-size: 10.5px; padding-bottom: 2px; }
 .mini-grid button { padding: 3px 0; border: 0; background: transparent; border-radius: 6px; justify-content: center; font-variant-numeric: tabular-nums; font-size: 11.5px; }
 .mini-grid button:hover { background: var(--hover); }
-.mini-grid button.out { color: var(--muted); opacity: .6; }
+.mini-grid button.out { color: var(--muted); }
 .mini-grid button.in-range { background: var(--accent-soft); border-radius: 0; }
 .mini-grid button.today { background: var(--accent); color: var(--accent-text); font-weight: 700; border-radius: 6px; }
 
@@ -1514,12 +1514,15 @@ body.resizing { cursor: col-resize; user-select: none; }
 .cal-item[aria-checked="true"] .cal-check { background: var(--cal); }
 .cal-item[aria-checked="true"] .cal-check::after { content: ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: translate(0, -1px) rotate(-45deg); }
 .cal-item .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cal-item .ro { font-size: 10.5px; color: var(--muted); }
+.cal-item .ro { font-size: 11px; color: var(--muted); }
 .cal-item[aria-checked="false"] .label { color: var(--muted); }
 
 /* ---------- toolbar ---------- */
 .cal-wrap { background: var(--bg); }
-.cal-toolbar { display: flex; align-items: center; gap: 10px; padding: 12px 16px 10px; }
+.cal-toolbar { display: flex; align-items: center; gap: 8px 10px; padding: 12px 16px 10px; }
+#cal-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A narrow window puts the views on a second line rather than off the screen. */
+@media (max-width: 1100px) { .cal-toolbar { flex-wrap: wrap; } }
 .cal-toolbar h2 { margin: 0 0 0 4px; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
 .cal-step { display: flex; }
 .cal-toolbar .primary .icon { margin-right: 4px; }
@@ -1532,8 +1535,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .tg-head .num { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
 .tg-head.today .num { background: var(--accent); color: var(--accent-text); border-radius: 50%; width: 30px; height: 30px; display: inline-grid; place-items: center; font-size: 15px; }
 .tg-head.weekend .dow, .tg-head.weekend .num { color: var(--muted); }
+.tg-head.today .num { color: var(--accent-text); }
 .tg-allday { display: grid; grid-template-columns: 56px repeat(var(--days), 1fr); border-bottom: var(--hairline) solid var(--edge); min-height: 26px; }
-.tg-allday .lbl { font-size: 10.5px; color: var(--muted); padding: 6px 6px 0 0; text-align: right; }
+.tg-allday .lbl { font-size: 11px; color: var(--muted); padding: 6px 6px 0 0; text-align: right; }
 .tg-allday .lbl { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .allday-toggle { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -3px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
 .allday-toggle:hover { background: var(--hover, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); }
@@ -1546,8 +1550,12 @@ body.resizing { cursor: col-resize; user-select: none; }
 .tg-body { display: grid; grid-template-columns: 56px repeat(var(--days), 1fr); position: relative; }
 .tg-hours { position: relative; }
 .tg-hour { height: var(--hour); font-size: 11px; color: var(--muted); text-align: right; padding-right: 8px; transform: translateY(-7px); font-variant-numeric: tabular-nums; }
-.tg-band { position: absolute; left: 0; right: 0; display: grid; place-items: center end; padding-right: 8px; font-size: 10px; color: var(--muted); opacity: .75; font-variant-numeric: tabular-nums; pointer-events: none; }
+.tg-band { position: absolute; left: 0; right: 0; display: grid; place-items: center end; padding-right: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
 .tg-col { position: relative; border-left: var(--hairline) solid var(--edge); cursor: crosshair; }
+/* The edge left free beside the events: there a busy time can be taken too. */
+.tg-col::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: min(14px, 15%); pointer-events: none; transition: background .15s; }
+.tg-col:hover::after { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.ev:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 5; }
 .tg-col .tg-line { position: absolute; left: 0; right: 0; height: var(--hairline); background: var(--edge); pointer-events: none; }
 .tg-col.weekend { background-color: color-mix(in srgb, var(--text) 2.5%, transparent); }
 .tg-col .off { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--text) 3.5%, transparent); pointer-events: none; }
@@ -1565,8 +1573,13 @@ body.resizing { cursor: col-resize; user-select: none; }
 }
 .ev:hover { box-shadow: var(--shadow-lift); z-index: 4; }
 /* What does not fit goes into a second column, out of sight: the title comes first. */
+/* A narrow card keeps one line with "…" rather than cutting words. */
+.ev { container-type: inline-size; }
+@container (max-width: 72px) {
+  .ev .t { display: block; white-space: nowrap; text-overflow: ellipsis; }
+}
 .ev .in { display: flex; flex-flow: column wrap; column-gap: 20px; max-height: 100%; padding: 2px 6px 3px; overflow: hidden; }
-.ev .t { width: 100%; font-weight: 600; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); }
+.ev .t { width: 100%; font-weight: 600; overflow: hidden; overflow-wrap: normal; word-break: normal; hyphens: manual; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); }
 .ev .h { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; font-size: 11px; opacity: .8; overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ev .h .icon { width: 11px; height: 11px; flex-shrink: 0; }
 .ev .place { display: block; text-overflow: ellipsis; }
@@ -1575,7 +1588,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .ev.short .t { display: block; line-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
 .ev.dragging .in { height: 100% !important; }
 .ev.draft { padding: 3px 6px; }
-.ev.tentative { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--cal) 14%, var(--card)) 0 6px, var(--card) 6px 12px); border-style: dashed; }
+.ev.tentative { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--cal) 13%, var(--card)) 0 5px, color-mix(in srgb, var(--cal) 6%, var(--card)) 5px 10px); border-style: dashed; }
 .ev.selected { box-shadow: 0 0 0 2px var(--accent), var(--shadow-lift); z-index: 5; }
 .ev.draft { background: color-mix(in srgb, var(--accent) 30%, var(--card)); border: 1px solid var(--accent); color: var(--text); pointer-events: none; }
 .ev.dragging { opacity: .85; box-shadow: var(--shadow-lift); z-index: 6; cursor: grabbing; transition: none; }
@@ -1638,6 +1651,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pk-top .icon-btn { margin: -4px -8px 0 0; }
 .pk-line { display: flex; gap: 10px; align-items: flex-start; margin-top: 9px; font-size: 13px; }
 .pk-line .icon { width: 16px; height: 16px; color: var(--muted); flex-shrink: 0; margin-top: 1px; }
+.pk-line > div { min-width: 0; overflow-wrap: anywhere; }
 .pk-line .muted { font-size: 12px; }
 .pk-join { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
 .pk-join .primary .icon { margin-right: 5px; width: 16px; height: 16px; }
@@ -1692,10 +1706,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* ---------- compose with availability ---------- */
 .avail-toggle { gap: 6px; font-size: 13px; padding: 4px 10px; align-self: center; }
 .avail-toggle[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 50%, transparent); font-weight: 600; }
-.composer.with-avail { width: min(1320px, 100%); padding-right: 400px; }
+/* The panel takes at most 40% of the window, so the email and its Send button stay in view. */
+.composer.with-avail { --avail-w: clamp(280px, 40vw, 400px); width: min(1320px, 100%); padding-right: var(--avail-w); }
 .composer .avail { position: absolute; top: 0; right: 0; bottom: 0; }
 #composer.minimized .composer.with-avail { padding-right: 0; }
-.avail { width: 400px; border-radius: 0 var(--r-xl) var(--r-xl) 0; flex-shrink: 0; border-left: var(--hairline) solid var(--edge); display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--panel) 45%, var(--card)); animation: avail-in .2s cubic-bezier(.2, .8, .2, 1); }
+.avail { width: var(--avail-w, 400px); border-radius: 0 var(--r-xl) var(--r-xl) 0; flex-shrink: 0; border-left: var(--hairline) solid var(--edge); display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--panel) 45%, var(--card)); animation: avail-in .2s cubic-bezier(.2, .8, .2, 1); }
 @keyframes avail-in { from { opacity: 0; transform: translateX(16px); } }
 @media (prefers-reduced-motion: reduce) { .avail, .ev-peek { animation: none; } }
 .avail-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 6px 14px; }
@@ -1768,7 +1783,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 #cal-series { z-index: 35; }
 
 /* ---------- "yours" in a shared calendar ---------- */
-.ev.others { background: var(--card); border-style: dashed; border-color: color-mix(in srgb, var(--cal) 40%, transparent); color: var(--muted); opacity: .75; }
+.ev.others { background: var(--card); border-style: dashed; border-color: color-mix(in srgb, var(--cal) 45%, var(--card)); color: color-mix(in srgb, var(--text) 72%, var(--card)); }
+.ev.others .h, .ev.declined .h { opacity: 1; }
 .ev.others .t { font-weight: 500; }
 .ev.maybe { background: color-mix(in srgb, var(--cal) 9%, var(--card)); border-style: dashed; }
 .mg-pill.others, .ag-ev.others { opacity: .5; }
@@ -1836,7 +1852,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .cal-empty .settings-buttons { justify-content: center; flex-wrap: wrap; }
 .cal-none { padding: 24px 20px; }
 .cal-toolbar .icon-btn .icon { width: 18px; height: 18px; }
-.ev.declined, .ev-allday.declined, .mg-pill.declined, .ag-ev.declined { opacity: .55; }
+/* Opaque: a declined card lying on another must not let it show through. */
+.ev.declined, .ev-allday.declined { background: var(--card); border-style: dashed; border-color: color-mix(in srgb, var(--cal) 40%, var(--card)); color: color-mix(in srgb, var(--text) 68%, var(--card)); }
+.mg-pill.declined, .ag-ev.declined { opacity: .7; }
 .ev.declined .t span, .mg-pill.declined span:last-child, .ag-ev.declined > div > div:first-child { text-decoration: line-through; }
 .pk-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; }
 .pk-rsvp { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
