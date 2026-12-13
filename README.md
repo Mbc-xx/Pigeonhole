@@ -5,8 +5,8 @@ A desktop mail app that works like a kanban board. Your folders become columns
 really moves it on the mail server, so every other client sees the same thing.
 It keeps track of what you wait on and what you still have to do, works with
 several accounts and without a connection, and is quick to drive from the
-keyboard. Your Google and Microsoft 365 calendars sit beside your email, in one
-view, with their meeting links.
+keyboard. Your Google and Microsoft 365 calendars are one click away, in a
+Calendar section beside Mail, with their meeting links.
 
 It works with any mailbox that speaks IMAP, and signs in to iCloud, Gmail and
 Microsoft 365 / Outlook.com without typing servers. Written in Rust with
@@ -15,8 +15,8 @@ Microsoft 365 / Outlook.com without typing servers. Written in Rust with
 [![Watch a two-minute tour of Pigeonhole: the board, reading, search, writing and the calendar](docs/video-tour.jpg)](docs/pigeonhole-tour.mp4)
 
 <sub>The tour: moving emails between columns, undo, Waiting and Todo, filters,
-reading and quick reply, search, writing, the calendar with its search and the
-email behind a meeting, and themes.</sub>
+reading and quick reply, search, writing (and a look at the calendar while you
+write), the calendar with its search and the email behind a meeting, and themes.</sub>
 
 ![The board: Inbox, Todo, Waiting and Done columns, with replies counted in the top bar](docs/screenshot-board.png)
 
@@ -168,10 +168,15 @@ variables come from there.
 
 ### Calendar
 
+- **Mail and Calendar, two sections.** The switch in the top bar (⌘1, ⌘2) goes
+  from one to the other. An email you are writing waits as a tab at the bottom
+  while you check the calendar, and opens again when you come back to Mail.
 - **Google and Microsoft 365 side by side.** Connect one or more calendar
-  accounts (Settings → Calendar) and see their calendars together by day, week,
-  two weeks, month or as an agenda, each in its own color; hide the weekend or
-  a calendar with a click.
+  accounts (Settings → Calendar) and see their calendars together, each in its
+  own color. The View menu picks day, week, two weeks, month or agenda (D, W, X,
+  M, A) and shows or hides the weekend (E); in month and two weeks every event
+  is a one-line bar, and a day with more says how many. The + beside Today
+  makes a new event (N).
 - **Events with their meeting.** Create, move and stretch events by dragging;
   the editor adds a Teams or Google Meet link, or one of your own (Zoom, Webex…),
   and invites guests. Join with one button, answer invitations (Yes / Maybe /
@@ -185,9 +190,9 @@ variables come from there.
 - **Which events are mine.** On a shared calendar, a letter in the title
   ("[M] Offer review") marks the events that involve you; the others can be
   faded or hidden, and never count as busy.
-- **Free times while you write.** Beside the composer, the days ahead show when
-  you are free; pick times and they go in the email, or hold them in your
-  calendar. "Put the link in the email" writes an event's meeting link, named
+- **Free times while you write.** The Free times button opens, beside the
+  composer, the days ahead and when you are free; pick times and they go in the
+  email, or hold them in your calendar. "Put the link in the email" writes an event's meeting link, named
   after the event.
 - **Invitations** in your email say whether they are already in your calendar,
   and a reminder pops up before each of your events.

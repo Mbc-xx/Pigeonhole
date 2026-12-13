@@ -19,9 +19,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const FONT = "body, button, input, textarea, select { font-family: Inter, -apple-system, sans-serif !important; }";
 
 export async function openDemo(browser, dsf = 2) {
-  const page = await browser.newPage({ viewport: { width: W, height: Hh }, deviceScaleFactor: dsf, colorScheme: "dark" });
+  const page = await browser.newPage({ viewport: { width: W, height: Hh }, deviceScaleFactor: dsf, colorScheme: "dark", locale: "en-US" });
   page.on("pageerror", (e) => console.error("page error:", e.message));
   await page.addInitScript({ path: join(ROOT, "docs/demo/backend.js") });
+  // The pictures are in English whatever the machine's language: dates follow.
+  await page.addInitScript(() => {
+    for (const [o, names] of [[Date.prototype, ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]], [Number.prototype, ["toLocaleString"]]])
+      for (const n of names) {
+        const f = o[n];
+        o[n] = function (loc, opts) { return f.call(this, loc ?? "en-US", opts); };
+      }
+    const DTF = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = function (loc, opts) { return new DTF(loc ?? "en-US", opts); };
+    Intl.DateTimeFormat.prototype = DTF.prototype;
+    Intl.DateTimeFormat.supportedLocalesOf = DTF.supportedLocalesOf;
+  });
   await page.goto("file://" + join(ROOT, "app/ui/index.html"));
   await page.addStyleTag({ content: FONT });
   await page.waitForFunction(() => typeof state !== "undefined" && state.columns?.length && document.querySelectorAll(".card").length > 10);
@@ -34,11 +46,17 @@ async function openFolder(page, label) {
   await page.locator("#folder-list .nav-item", { hasText: label }).first().click();
   await wait(700);
 }
-async function calendar(page, view = "week") {
+/// The calendar section (the switch in the top bar), on a view from the View menu.
+async function pickView(page, label) {
+  await page.click("#cal-view-menu");
+  await wait(250);
+  await page.locator(".view-menu button", { hasText: label }).first().click();
+  await wait(400);
+}
+async function calendar(page, view = "Week") {
   await page.click("#nav-calendar");
   await wait(500);
-  await page.click(`[data-cal-view="${view}"]`);
-  await wait(400);
+  await pickView(page, view);
 }
 
 // ---------- the scenes ----------
@@ -74,12 +92,12 @@ export const scenes = {
     await wait(900);
   },
   async calendar(page) {
-    await calendar(page, "week");
+    await calendar(page, "Week");
     await page.locator(".tg-col .ev", { hasText: "Hiring plan sync" }).first().click();
     await wait(500);
   },
   async "calendar-search"(page) {
-    await calendar(page, "week");
+    await calendar(page, "Week");
     await page.click("#cal-search");
     await page.keyboard.type("budget", { delay: 20 });
     await wait(500);
@@ -289,14 +307,17 @@ async function tour(page, d) {
   await page.keyboard.press("Control+Home");
   await d.type("Hi all, the website will be offline from 10 pm to midnight.\n", 30);
   await wait(900);
+  await d.caption("New: check the calendar while you write", "The email waits at the bottom and opens again when you come back", "top");
+  await d.click("#nav-calendar", { after: 2200 });
+  await d.click("#nav-mail", { after: 1200 });
   await d.caption("Send, with a few seconds to change your mind", "", "top");
   await d.click("#compose-send", { after: 2600 });
 
   // The calendar.
-  await d.caption("Your calendars beside your email", "Google and Microsoft 365 side by side, with their meeting links");
+  await d.caption("Mail and Calendar, one click apart", "Google and Microsoft 365 side by side, with their meeting links");
   await d.click("#nav-calendar", { after: 400 });
-  await page.click('[data-cal-view="week"]');
-  await wait(1600);
+  await d.click("#cal-view-menu", { after: 700 });
+  await d.click(page.locator(".view-menu button", { hasText: "Week" }).first(), { after: 1600 });
   await d.click(page.locator(".tg-col .ev", { hasText: "Hiring plan sync" }).first(), { after: 2300 });
   await page.keyboard.press("Escape");
   await d.caption("New: search events by title or description", "Coming ones first, then the past; accents do not matter");

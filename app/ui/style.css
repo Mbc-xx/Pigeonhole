@@ -1671,7 +1671,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pk-line .muted { font-size: 12px; }
 .pk-join { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
 .pk-join .primary .icon { margin-right: 5px; width: 16px; height: 16px; }
-.pk-actions { display: flex; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: var(--hairline) solid var(--edge); }
+.pk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: var(--hairline) solid var(--edge); }
+/* A button keeps its words on one line; the row wraps instead. */
+.pk-actions button { white-space: nowrap; }
 .pk-guests { display: flex; flex-direction: column; gap: 2px; }
 .rsvp { font-size: 11px; color: var(--muted); }
 .rsvp.yes { color: #1b8a4a; }
