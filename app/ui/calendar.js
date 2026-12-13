@@ -226,11 +226,26 @@
   const showWeekends = () => local.get("cal-weekends") !== "0";
   const shownDays = (dates) => (showWeekends() || dates.length === 1 ? dates : dates.filter(isWorkday));
 
+  /// The top bar's switch says which section is shown; the mail's own sidebar entry
+  /// stays lit, so coming back finds the mail as it was left.
+  function markSection(cal) {
+    for (const [id, on] of [["nav-mail", !cal], ["nav-calendar", cal]]) {
+      $(id).classList.toggle("active", on);
+      if (on) $(id).setAttribute("aria-current", "page");
+      else $(id).removeAttribute("aria-current");
+    }
+  }
+
   async function openCalendar() {
+    const was = isOpen();
+    // An email being written is put aside, saved, and comes back with the mail.
+    if (composerUp()) {
+      draftLeft = true;
+      minimizeComposer(true);
+    }
     $("board-screen").classList.add("calendar-mode");
-    for (const id of ["nav-board", "nav-all"]) $(id).classList.remove("active");
-    for (const b of document.querySelectorAll("#folder-list .nav-item.active")) b.classList.remove("active");
-    $("nav-calendar").classList.add("active");
+    markSection(true);
+    if (!was) $("section-said").textContent = "Calendar";
     if (!C.settings) await loadSettings().catch(() => {});
     renderShell();
     if (!connected()) return;
@@ -242,8 +257,28 @@
   function closeCalendar() {
     if (!isOpen()) return;
     $("board-screen").classList.remove("calendar-mode");
-    $("nav-calendar").classList.remove("active");
+    markSection(false);
     closePeek();
+    $("section-said").textContent = "Mail";
+  }
+
+  // ---------- Mail and Calendar, two sections ----------
+  /// An email was open when the mail was left: it opens again on the way back.
+  let draftLeft = false;
+  const composerUp = () => !$("composer").hidden && !composerMinimized();
+  function showMail() {
+    if (!isOpen()) {
+      if (composerUp()) minimizeComposer(true);
+      return;
+    }
+    const reopen = draftLeft;
+    draftLeft = false;
+    closeCalendar();
+    if (reopen && !$("composer").hidden && composerMinimized()) minimizeComposer(false);
+  }
+  function showCalendarSection() {
+    if (isOpen() && composerUp()) minimizeComposer(true);
+    else openCalendar();
   }
 
   /// With no calendar connected, the view says how to connect one.
@@ -403,21 +438,65 @@
     let t;
     if (ui.view === "day") t = fmt(a, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     else if (ui.view === "month") t = fmt(a, { month: "long", year: "numeric" });
-    // In the order the language writes dates: "December 7 – 13, 2026", "7–13 dicembre 2026".
-    else {
-      const range = new Intl.DateTimeFormat(undefined, { day: "numeric", month: a.getMonth() === last.getMonth() ? "long" : "short", year: "numeric" });
-      t = range.formatRange ? range.formatRange(a, last) : `${range.format(a)} – ${range.format(last)}`;
-    }
+    // Written like the day names above it (same language): "7–13 December 2026",
+    // "28 Dec – 3 Jan 2027". A range formatter may pick another language.
+    else if (a.getMonth() === last.getMonth()) t = `${a.getDate()}–${last.getDate()} ${fmt(last, { month: "long", year: "numeric" })}`;
+    else t = `${fmt(a, { day: "numeric", month: "short", ...(a.getFullYear() !== last.getFullYear() ? { year: "numeric" } : {}) })} – ${fmt(last, { day: "numeric", month: "short", year: "numeric" })}`;
     $("cal-title").textContent = t;
-    for (const b of document.querySelectorAll("[data-cal-view]")) {
-      b.classList.toggle("active", b.dataset.calView === ui.view);
-      b.setAttribute("aria-checked", String(b.dataset.calView === ui.view));
-    }
-    const we = $("cal-weekends");
-    we.setAttribute("aria-pressed", String(showWeekends()));
-    we.classList.toggle("active", showWeekends());
-    we.hidden = ui.view === "day" || ui.view === "agenda";
-    we.title = (showWeekends() ? "Hide" : "Show") + " the weekend (E)";
+    $("cal-view-label").textContent = VIEWS.find((v) => v[0] === ui.view)?.[1] || "Week";
+  }
+
+  /// One menu for how the calendar is shown: the views, then the weekend. The keys
+  /// are written beside each line, so they are learnt by looking.
+  const VIEWS = [
+    ["day", "Day", "D"],
+    ["week", "Week", "W"],
+    ["2weeks", "2 weeks", "X"],
+    ["month", "Month", "M"],
+    ["agenda", "Agenda", "A"],
+  ];
+  function openViewMenu() {
+    const b = $("cal-view-menu");
+    if (document.querySelector(".conv-menu.view-menu")) return closeConvMenu();
+    const r = b.getBoundingClientRect();
+    const line = (text, key, on, role, run) => {
+      const item = menuButton("check", text, () => {
+        closeConvMenu();
+        run();
+      });
+      item.setAttribute("role", role);
+      item.setAttribute("aria-checked", String(on));
+      if (!on) item.querySelector("svg").style.visibility = "hidden";
+      item.append(el("kbd", "menu-key", key));
+      return item;
+    };
+    const menu = popMenuAt(r.right, r.bottom + 4, (m) => {
+      m.classList.add("view-menu");
+      m.setAttribute("role", "menu");
+      for (const [v, text, key] of VIEWS) m.append(line(text, key, ui.view === v, "menuitemradio", () => setView(v)));
+      const we = line("Show weekends", "E", showWeekends(), "menuitemcheckbox", toggleWeekends);
+      if (ui.view === "day" || ui.view === "agenda") we.disabled = true;
+      m.append(el("div", "menu-sep"), we);
+    }, true);
+    b.setAttribute("aria-expanded", "true");
+    const items = [...menu.querySelectorAll("button:not(:disabled)")];
+    (items.find((i) => i.getAttribute("aria-checked") === "true") || items[0])?.focus();
+    menu.addEventListener("keydown", (ev) => {
+      const i = items.indexOf(document.activeElement);
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        items[(i + (ev.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+      } else if (ev.key === "Escape") {
+        ev.stopPropagation();
+        closeConvMenu();
+        b.focus();
+      }
+    });
+    new MutationObserver((_, o) => {
+      if (menu.isConnected) return;
+      b.setAttribute("aria-expanded", "false");
+      o.disconnect();
+    }).observe(document.body, { childList: true });
   }
 
   function render() {
@@ -856,8 +935,7 @@
       if (sameDay(d, today())) cell.classList.add("today");
       cell.append(el("span", "n", String(d.getDate())));
       const items = onDay(list, d).sort((a, b) => b.all_day - a.all_day || a.s - b.s);
-      const room = month === null ? 8 : 3;
-      for (const e of items.slice(0, room)) {
+      for (const e of items) {
         const p = tag(el("div", evClass(e, "mg-pill")), e);
         p.style.setProperty("--cal", colorOf(calOf(e)));
         p.append(el("span", "dot"));
@@ -869,7 +947,9 @@
         };
         cell.append(p);
       }
-      if (items.length > room) cell.append(el("span", "mg-more", `${items.length - room} more`));
+      const more = el("span", "mg-more");
+      more.hidden = true;
+      cell.append(more);
       cell.title = "Open this day";
       cell.onclick = () => {
         ui.cursor = d;
@@ -878,6 +958,25 @@
       grid.append(cell);
     }
     main.append(heads, grid);
+    fitBars(grid, month === null ? 8 : 3);
+  }
+
+  /// Every day shows the bars its height holds, the rest as "N more" (a click opens
+  /// the day). Without a layout to measure, a fixed number.
+  function fitBars(grid, room) {
+    for (const cell of grid.children) {
+      const bars = [...cell.querySelectorAll(".mg-pill")];
+      const more = cell.querySelector(".mg-more");
+      let hid = 0;
+      const hide = () => {
+        bars[bars.length - 1 - hid].hidden = true;
+        hid++;
+        more.hidden = false;
+        more.textContent = `${hid} more`;
+      };
+      if (!cell.clientHeight) while (bars.length - hid > room) hide();
+      else while (hid < bars.length && cell.scrollHeight > cell.clientHeight + 1) hide();
+    }
   }
 
   function renderAgenda(main) {
@@ -2688,16 +2787,42 @@
   document.querySelector('.tabs .tab[data-tab="calendar"]').addEventListener("click", renderCalendarSettings);
 
   // ---------- wiring ----------
-  $("nav-calendar").addEventListener("click", openCalendar);
+  $("nav-calendar").addEventListener("click", showCalendarSection);
+  $("nav-mail").addEventListener("click", showMail);
+  // ⌘1 the mail, ⌘2 the calendar, from anywhere but a dialog.
+  addEventListener("keydown", (ev) => {
+    if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.shiftKey || (ev.key !== "1" && ev.key !== "2")) return;
+    if ($("board-screen").hidden || dialogOpen() || !$("settings").hidden || !$("reader").hidden) return;
+    if (ev.key === "2" && $("nav-calendar").hidden) return;
+    ev.preventDefault();
+    (ev.key === "1" ? showMail : showCalendarSection)();
+  });
+  // With an email open, the top bar's other controls first put it aside: a search
+  // typed there would filter a board nobody sees.
+  document.querySelector(".topbar").addEventListener(
+    "click",
+    (ev) => {
+      if (!composerUp() || ev.target.closest("#sections, #toggle-sidebar, #open-security, #open-settings")) return;
+      draftLeft = false;
+      minimizeComposer(true);
+    },
+    true,
+  );
+  // The email sits under the top bar: its height is where the email starts.
+  new ResizeObserver(() => document.body.style.setProperty("--topbar-h", document.querySelector(".topbar").offsetHeight + "px")).observe(document.querySelector(".topbar"));
+  // A dot on Mail says an email is being written.
+  new MutationObserver(() => {
+    $("draft-dot").hidden = $("composer").hidden;
+    $("nav-mail").setAttribute("aria-label", $("composer").hidden ? "Mail" : "Mail, an email is being written");
+  }).observe($("composer"), { attributes: true, attributeFilter: ["hidden"] });
   // Anything else in the sidebar goes back to the mail.
   for (const id of ["nav-board", "nav-all", "folder-list", "task-list"]) $(id).addEventListener("click", closeCalendar, true);
-  for (const b of document.querySelectorAll("[data-cal-view]")) b.onclick = () => setView(b.dataset.calView);
-  $("cal-weekends").onclick = toggleWeekends;
+  $("cal-view-menu").onclick = openViewMenu;
   // The grid follows the window's size.
   let resizing = null;
   addEventListener("resize", () => {
     clearTimeout(resizing);
-    resizing = setTimeout(() => isOpen() && (ui.view === "day" || ui.view === "week") && !dialogOpen() && $("cal-peek").hidden && renderMain(), 120);
+    resizing = setTimeout(() => isOpen() && ui.view !== "agenda" && !dialogOpen() && $("cal-peek").hidden && renderMain(), 120);
   });
   $("cal-prev").onclick = () => step(-1);
   $("cal-next").onclick = () => step(1);
@@ -2887,7 +3012,7 @@
           return close();
         }
       }
-      if (!isOpen() || dialogOpen() || !$("composer").hidden || !$("settings").hidden) return;
+      if (!isOpen() || dialogOpen() || composerUp() || !$("settings").hidden) return;
       const typing = ev.target.closest?.("input, textarea, select, [contenteditable='true']");
       if (typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const k = ev.key.toLowerCase();
