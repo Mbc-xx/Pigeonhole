@@ -74,6 +74,47 @@ test("a shared calendar shows only my events; the others come back faded on requ
   assert.deepEqual(allDayTitles().sort(), ["Luca: holiday", "[M] Trade fair"]);
 });
 
+test("a calendar's settings pick its color, only in Pigeonhole, and turning the rule off makes every event yours", async () => {
+  const day = nextWorkday();
+  const saved = [];
+  const app = await openApp({ handlers: { ...fakeCalendar(day), save_calendar_settings: (a) => (saved.push(structuredClone(a.settings)), null) } });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  app.$("nav-calendar").click();
+  await wait(50);
+  const item = () => app.run(`document.querySelector("#cal-list .cal-item")`);
+  assert.equal(item().style.getPropertyValue("--cal"), "#d4558a");
+  app.run(`document.querySelector("#cal-list .cal-gear")`).click();
+  await wait(20);
+  assert.equal(app.$("rules-title").textContent, "Studio settings");
+  assert.equal(app.$("rules-on").checked, true);
+  assert.equal(app.$("rules-fields").hidden, false);
+  // The service's color first, chosen; then the palette.
+  const swatches = () => app.get(`[...document.querySelectorAll("#cal-color-list .cal-color")].map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-checked")])`);
+  assert.deepEqual(swatches()[0], ["As in Google", "true"]);
+  app.run(`[...document.querySelectorAll("#cal-color-list .cal-color")].find((b) => b.getAttribute("aria-label") === "#43a07a")`).click();
+  // The rule off: the save stays possible without a letter.
+  app.$("rules-on").click();
+  await wait(10);
+  assert.equal(app.$("rules-fields").hidden, true);
+  assert.equal(app.$("rules-save").disabled, false);
+  app.$("rules-save").click();
+  await wait(20);
+  const pref = saved.at(-1).calendars[`${CONN}|${SHARED}`];
+  assert.equal(pref.color, "#43a07a");
+  assert.equal(pref.rule, null);
+  assert.equal(item().style.getPropertyValue("--cal"), "#43a07a");
+  // Back to the service's color.
+  app.run(`document.querySelector("#cal-list .cal-gear")`).click();
+  await wait(20);
+  assert.deepEqual(swatches().find((s) => s[1] === "true"), ["#43a07a", "true"]);
+  assert.equal(app.$("rules-on").checked, false);
+  app.run(`document.querySelector("#cal-color-list .cal-color.service")`).click();
+  app.$("rules-save").click();
+  await wait(20);
+  assert.equal(saved.at(-1).calendars[`${CONN}|${SHARED}`].color, null);
+  assert.equal(item().style.getPropertyValue("--cal"), "#d4558a");
+});
+
 test("the calendar beside the email shows my events and the maybes, never the others', and a time offered goes in the email", async () => {
   const day = nextWorkday();
   const app = await openApp({ handlers: fakeCalendar(day) });

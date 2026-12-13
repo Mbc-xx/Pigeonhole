@@ -1,6 +1,7 @@
 // No console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backup;
 mod calendar;
 mod contacts;
 mod notifications;
@@ -2850,6 +2851,7 @@ fn main() {
             std::fs::remove_dir_all(drag_dir()).ok();
             // Windows and Linux pass the files to open on the command line.
             open_files(app.handle(), std::env::args_os().skip(1).map(std::path::PathBuf::from));
+            backup::start();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2950,6 +2952,13 @@ fn main() {
             attachment_data,
             export_settings,
             import_settings,
+            backup::backup_status,
+            backup::backup_set_passphrase,
+            backup::backup_pick_folder,
+            backup::backup_stop,
+            backup::backup_now,
+            backup::backup_inspect,
+            backup::backup_restore,
             system_contacts,
             take_opened_files
         ])

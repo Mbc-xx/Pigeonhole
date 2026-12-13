@@ -97,6 +97,7 @@
           <button type="button" data-provider="microsoft"><svg class="icon"><use href="#i-microsoft"/></svg><span><b>Microsoft</b><small>365 and Outlook.com</small></span><svg class="icon"><use href="#i-forward-step"/></svg></button>
           <button type="button" data-provider="icloud"><svg class="icon"><use href="#i-cloud"/></svg><span><b>iCloud</b><small>icloud.com, me.com, mac.com</small></span><svg class="icon"><use href="#i-forward-step"/></svg></button>
         </div>
+        <p id="login-restore" class="login-restore">Moving from another computer? <button type="button" id="login-restore-btn" class="link-button">Restore from a backup…</button></p>
         <form id="login-form" hidden>
           <p id="login-help" class="login-lead" hidden></p>
           <ol id="login-how" class="login-how" hidden>
@@ -824,9 +825,28 @@
             </div>
             <div><button type="button" id="clear-cache">Clear the copy on this computer</button></div>
           </div>
+          <div class="field backup-field">
+            <span class="field-label">Backup</span>
+            <p class="muted small">One file with everything you set up, for every account and calendar: columns, settings, links to emails, notes and next steps, snoozed emails, calendar colors and rules. It is locked with a passphrase of yours. Passwords and sign-ins are never in it, and emails stay on the server: on a new computer, Mac or Windows, restore it and sign in again.</p>
+            <label class="toggle"><input id="backup-auto" type="checkbox"> Back up automatically, a few minutes after every change</label>
+            <div id="backup-folder-row" class="backup-folder" hidden>
+              <div class="settings-buttons">
+                <button type="button" id="backup-folder-pick">Choose folder…</button>
+                <span id="backup-folder" class="muted small"></span>
+              </div>
+              <p class="muted small">Pick a folder that syncs with your cloud (iCloud Drive, OneDrive, Dropbox, Google Drive): if this computer breaks, the backups are there. The newest 14 are kept.</p>
+            </div>
+            <p id="backup-state" class="muted small" aria-live="polite"></p>
+            <div class="button-row">
+              <button type="button" id="backup-now">Back up now</button>
+              <button type="button" id="backup-restore">Restore from backup…</button>
+              <button type="button" id="backup-passphrase" class="link-btn">Change passphrase</button>
+              <input id="backup-file" type="file" accept=".pigeonhole-backup" hidden>
+            </div>
+          </div>
           <div class="field">
-            <span class="field-label">Export and import</span>
-            <p class="muted small">Save your columns, signature, rules, folders and settings, with the tasks, next steps, to-do order and snoozed emails of this account, to a file (without the password), to keep a backup or move them to another computer, Mac or Windows.</p>
+            <span class="field-label">This account's settings only</span>
+            <p class="muted small">Save your columns, signature, rules, folders and settings, with the tasks, next steps, to-do order and snoozed emails of this account, to a file that is not encrypted (without the password), to move them to another account or computer.</p>
             <div class="button-row">
               <button type="button" id="export-settings">Export settings…</button>
               <button type="button" id="import-settings">Import settings…</button>
@@ -967,14 +987,21 @@
     </form>
   </div>
 
-  <!-- Which events of a shared calendar are mine -->
+  <!-- One calendar's settings: its color, and which of its events are mine -->
   <div id="cal-rules" class="reader-backdrop" hidden>
     <form id="rules-form" class="reader rules-box" autocomplete="off">
       <header class="reader-head">
-        <h2 id="rules-title">Which events are yours</h2>
+        <h2 id="rules-title">Calendar settings</h2>
         <button type="button" id="rules-close" class="icon-btn" title="Close (Esc)"><svg class="icon"><use href="#i-close"/></svg></button>
       </header>
       <div class="rules-body">
+        <fieldset class="cal-colors">
+          <legend>Color</legend>
+          <div id="cal-color-list" class="cal-color-list" role="radiogroup" aria-label="Color"></div>
+          <span class="muted small">Only in Pigeonhole: Google and Outlook keep their own color.</span>
+        </fieldset>
+        <label class="toggle rules-on"><input id="rules-on" type="checkbox"> Only some events of this calendar are yours</label>
+        <div id="rules-fields" class="rules-fields">
         <p class="muted">Everyone writes in this calendar. An event is yours when your letter is in square brackets in its title, alone or with others: <b>[M]</b>, <b>[AM]</b>, <b>[LMR]</b>. In lowercase, <b>[m]</b>, it means you may be needed.</p>
         <label class="rules-letter">Your letter <input id="rules-letter" type="text" maxlength="3" spellcheck="false"></label>
         <label class="toggle"><input id="rules-invited" type="checkbox"> Also yours when you are among the guests, whatever the title</label>
@@ -993,9 +1020,9 @@
         <p id="rules-error" class="rules-error" hidden></p>
         <div class="rules-preview-title">This week and next, as the rule sees them</div>
         <div id="rules-preview" class="rules-preview"></div>
+        </div>
       </div>
       <footer class="ev-foot">
-        <button type="button" id="rules-remove" class="danger-link">Every event is mine</button>
         <div class="spacer"></div>
         <button type="button" id="rules-cancel">Cancel</button>
         <button type="submit" class="primary" id="rules-save">Save</button>
