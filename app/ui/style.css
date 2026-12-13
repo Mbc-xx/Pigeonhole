@@ -1878,6 +1878,8 @@ body:has(#composer:not([hidden]):not(.minimized)):not(:has(#reader:not([hidden])
 .cal-view[hidden], .cal-empty[hidden], .cal-side[hidden] { display: none; }
 .cal-side { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .sidebar.collapsed .cal-side { display: none; }
+/* Folded, the sidebar has nothing to give the calendar: the week takes its room. */
+#board-screen.calendar-mode .sidebar.collapsed { display: none; }
 .cal-sync { padding: 8px 6px 4px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .cal-sync .link-btn { font-size: 12px; padding: 0; }
 .cal-sync-error { color: var(--error); overflow-wrap: anywhere; }
