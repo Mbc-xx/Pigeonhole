@@ -16,6 +16,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "hostname", "ring", "webpki-roots"] }
 mail-parser = "1.0.0"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+ring = "0.17"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "form"] }
 rusqlite = { version = "0.41.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }

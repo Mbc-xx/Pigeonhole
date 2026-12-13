@@ -978,6 +978,7 @@ function showLoginProviders() {
   $("login-form").hidden = true;
   $("login-back").hidden = true;
   $("login-providers").hidden = false;
+  $("login-restore").hidden = false;
   $("login-cancel").hidden = !adding;
   $("login-title").textContent = adding ? "Add another mailbox" : "Connect your mailbox";
   $("login-intro").hidden = false;
@@ -995,6 +996,7 @@ function setLoginProvider(name) {
   const typed = loginByPassword();
   const missing = !typed && !can;
   $("login-providers").hidden = true;
+  $("login-restore").hidden = true;
   $("login-intro").hidden = true;
   $("login-cancel").hidden = true;
   $("login-back").hidden = false;

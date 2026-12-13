@@ -59,6 +59,7 @@ async function openSettings(lookOf = null) {
     $("set-prefetch").checked = s.prefetch ?? true;
     showCacheStats();
     showServerSpace();
+    showBackup();
     $("set-notify").value = s.notify || "important";
     $("set-only-to-me").checked = !!s.only_to_me;
     $("set-count").value = s.count_unread || "all";
@@ -320,6 +321,145 @@ $("import-file").addEventListener("change", async () => {
     setTimeout(() => location.reload(), 1800);
   } catch (e) {
     toast("Import failed: " + e);
+  }
+});
+
+// ---------- backup: every account and calendar, encrypted ----------
+
+let backupStatus = { folder: "", last_at: 0, last_error: "", passphrase: false };
+const backupWhen = (secs) => new Date(secs * 1000).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+async function showBackup() {
+  backupStatus = (await invoke("backup_status").catch(() => null)) || backupStatus;
+  const s = backupStatus;
+  $("backup-auto").checked = !!s.folder;
+  $("backup-folder-row").hidden = !s.folder;
+  $("backup-folder").textContent = s.folder;
+  $("backup-passphrase").hidden = !s.passphrase;
+  const state = $("backup-state");
+  state.classList.toggle("error-text", !!s.last_error);
+  state.textContent = s.last_error ? `The last automatic backup failed: ${s.last_error}` : s.last_at ? `Last backup: ${backupWhen(s.last_at)}.` : s.folder ? "The first backup is made in a few minutes." : "";
+}
+
+/// Asks for a passphrase; `twice` for a new one. Null when cancelled.
+async function askPassphrase(message, twice) {
+  let problem = "";
+  for (;;) {
+    const box = el("div", "pass-fields");
+    const field = (label) => {
+      const l = el("label", null, label);
+      const i = el("input");
+      i.type = "password";
+      i.autocomplete = "new-password";
+      i.spellcheck = false;
+      l.append(i);
+      box.append(l);
+      return i;
+    };
+    const one = field("Passphrase");
+    const two = twice ? field("Again") : null;
+    if (problem) box.append(el("p", "error-text small", problem));
+    for (const i of [one, two].filter(Boolean))
+      i.addEventListener("keydown", (ev) => ev.key === "Enter" && (ev.preventDefault(), $("dialog-buttons").querySelector(".primary").click()));
+    const answer = ask(message, [{ label: "Cancel", value: null }, { label: twice ? "Use it" : "Open", value: "ok", kind: "primary" }], box);
+    one.focus();
+    if ((await answer) !== "ok") return null;
+    const p = one.value;
+    if (twice && [...p].length < 8) problem = "At least 8 characters, please: a few words are easy to remember and hard to guess.";
+    else if (twice && p !== two.value) problem = "The two do not match.";
+    else if (!p) problem = "Type the passphrase.";
+    else return p;
+  }
+}
+
+async function ensurePassphrase() {
+  if (backupStatus.passphrase) return true;
+  const p = await askPassphrase("Choose a passphrase for your backups.\nWrite it down somewhere safe: without it a backup cannot be opened, and nobody can recover it.", true);
+  if (!p) return false;
+  try {
+    await invoke("backup_set_passphrase", { passphrase: p });
+    backupStatus.passphrase = true;
+    return true;
+  } catch (e) {
+    toast("Could not keep the passphrase: " + e);
+    return false;
+  }
+}
+
+async function backupNow() {
+  if (!(await ensurePassphrase())) return showBackup();
+  $("backup-now").disabled = true;
+  try {
+    const path = await invoke("backup_now");
+    if (path) savedToast("Backup saved", path);
+  } catch (e) {
+    toast("Backup failed: " + e);
+  } finally {
+    $("backup-now").disabled = false;
+    showBackup();
+  }
+}
+
+$("backup-auto").addEventListener("change", async () => {
+  if (!$("backup-auto").checked) {
+    await invoke("backup_stop").catch((e) => toast(String(e)));
+    return showBackup();
+  }
+  if (!(await ensurePassphrase())) return showBackup();
+  const folder = await invoke("backup_pick_folder").catch((e) => (toast(String(e)), null));
+  if (folder) await backupNow();
+  else showBackup();
+});
+$("backup-folder-pick").addEventListener("click", async () => {
+  if (await invoke("backup_pick_folder").catch((e) => (toast(String(e)), null))) await backupNow();
+});
+$("backup-now").addEventListener("click", backupNow);
+$("backup-passphrase").addEventListener("click", async () => {
+  const p = await askPassphrase("A new passphrase for the next backups. Those already made keep the one they were made with.", true);
+  if (!p) return;
+  await invoke("backup_set_passphrase", { passphrase: p })
+    .then(() => toast("New passphrase kept in the keychain.", "info"))
+    .catch((e) => toast("Could not keep the passphrase: " + e));
+  showBackup();
+});
+$("login-restore-btn").addEventListener("click", () => $("backup-restore").click());
+$("backup-restore").addEventListener("click", () => {
+  $("backup-file").value = "";
+  $("backup-file").click();
+});
+$("backup-file").addEventListener("change", async () => {
+  const file = $("backup-file").files[0];
+  if (!file) return;
+  const text = await file.text();
+  let summary = null;
+  let passphrase = null;
+  let message = `The passphrase of “${file.name}”`;
+  while (!summary) {
+    passphrase = await askPassphrase(message, false);
+    if (!passphrase) return;
+    try {
+      summary = await invoke("backup_inspect", { text, passphrase });
+    } catch (e) {
+      if (!/passphrase/.test(String(e))) return toast("Cannot open the backup: " + e);
+      message = `Wrong passphrase for “${file.name}”: try again.`;
+    }
+  }
+  const s = summary;
+  const lines = [
+    `Restore the backup of ${backupWhen(s.created)}?`,
+    "",
+    `Accounts: ${s.accounts.join(", ") || "none"}`,
+    s.calendars.length ? `Calendars: ${s.calendars.join(", ")}` : "",
+    `${s.links} links to emails, ${s.notes} notes, ${s.snoozed} snoozed emails`,
+    "",
+    "The settings of these accounts are replaced; other accounts stay as they are. Pigeonhole starts again, then sign in to any account that asks.",
+  ].filter((l, i, all) => l || all[i - 1]);
+  const choice = await ask(lines.join("\n"), [{ label: "Cancel", value: null }, { label: "Restore", value: "restore", kind: "primary" }]);
+  if (choice !== "restore") return;
+  try {
+    await invoke("backup_restore", { text, passphrase });
+  } catch (e) {
+    toast("Restore failed: " + e);
   }
 });
 

@@ -137,6 +137,8 @@ function polyfill(window) {
   window.Element.prototype.scrollIntoView = function () {};
   window.Element.prototype.scrollTo = function () {};
   window.document.execCommand = () => true;
+  // The webview has it; jsdom does not. Plain data only, which is all the app clones.
+  window.structuredClone ??= (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
   // innerText needs a layout: blocks and <br> as line breaks is close enough.
   if (!("innerText" in window.HTMLElement.prototype)) {
     Object.defineProperty(window.HTMLElement.prototype, "innerText", {

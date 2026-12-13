@@ -384,7 +384,7 @@
         b.title = (p.hidden ? "Show " : "Hide ") + c.name;
         b.append(el("span", "cal-check"), el("span", "label", c.name));
         const gear = el("span", "cal-gear");
-        gear.title = p.rule ? "Which events involve you" : "Only some events of this calendar are yours? Set a rule";
+        gear.title = `${c.name} settings: color, and which events are yours`;
         gear.setAttribute("role", "button");
         gear.append(icon("settings"));
         gear.onclick = (ev) => {
@@ -1882,24 +1882,62 @@
     return `Could not ${what}. ${service} said: ${text}`;
   }
 
-  // ---------- which events involve you ----------
+  // ---------- one calendar's settings: color, and which events involve you ----------
   let rulesCal = null;
   let rulesDraft = {};
+  let colorDraft = "";
+  /// Colors to pick from, readable on light and dark; "" keeps the service's.
+  const CAL_COLORS = ["", "#4f8fd6", "#3e9bb0", "#43a07a", "#8ba83a", "#d08a2c", "#d0574f", "#c45f9b", "#8a6fd1", "#8a8f98"];
+  function paintColors() {
+    const box = $("cal-color-list");
+    box.replaceChildren();
+    for (const col of CAL_COLORS) {
+      const b = el("button", "cal-color" + (col ? "" : " service"));
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      const on = col === colorDraft;
+      b.setAttribute("aria-checked", String(on));
+      b.tabIndex = on ? 0 : -1;
+      b.style.setProperty("--cal", col || rulesCal.color || "#4f8fd6");
+      const name = col ? col : `As in ${serviceOf(rulesCal.conn)}`;
+      b.title = name;
+      b.setAttribute("aria-label", name);
+      b.append(el("span", "dot"));
+      if (!col) b.append(el("span", null, `As in ${serviceOf(rulesCal.conn)}`));
+      b.onclick = () => {
+        colorDraft = col;
+        paintColors();
+        box.querySelector('[aria-checked="true"]').focus();
+      };
+      b.onkeydown = (ev) => {
+        const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+        if (!d) return;
+        ev.preventDefault();
+        const i = (CAL_COLORS.indexOf(colorDraft) + d + CAL_COLORS.length) % CAL_COLORS.length;
+        colorDraft = CAL_COLORS[i];
+        paintColors();
+        box.querySelector('[aria-checked="true"]').focus();
+      };
+      box.append(b);
+    }
+  }
   function openRules(c) {
     rulesCal = c;
     rulesDraft = structuredClone(pref(c).rule || { letter: "", mine: "", maybe: "", invited: true, others: "hide" });
-    $("rules-title").textContent = `Which events of ${c.name} are yours`;
+    colorDraft = CAL_COLORS.includes(pref(c).color || "") ? pref(c).color || "" : "";
+    if (pref(c).color && !colorDraft) CAL_COLORS.push(pref(c).color), (colorDraft = pref(c).color);
+    $("rules-title").textContent = `${c.name} settings`;
+    $("rules-on").checked = !!pref(c).rule;
+    paintColors();
     $("rules-letter").value = rulesDraft.letter;
     $("rules-mine").value = rulesDraft.mine;
     $("rules-maybe").value = rulesDraft.maybe;
     $("rules-invited").checked = rulesDraft.invited;
     for (const r of document.querySelectorAll("[name=rules-others]")) r.checked = r.value === (rulesDraft.others || "hide");
     $("rules-advanced").open = false;
-    $("rules-remove").hidden = !pref(c).rule;
     paintRules();
     $("cal-rules").hidden = false;
-    $("rules-letter").focus();
-    $("rules-letter").select();
+    $("cal-color-list").querySelector('[aria-checked="true"]').focus();
   }
   const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -1916,7 +1954,9 @@
     }
     $("rules-error").hidden = !bad;
     $("rules-error").textContent = bad ? "This pattern is not valid: fix it, or type your letter again above." : "";
-    $("rules-save").disabled = !!bad || !rulesDraft.mine;
+    const on = $("rules-on").checked;
+    $("rules-fields").hidden = !on;
+    $("rules-save").disabled = on && (!!bad || !rulesDraft.mine);
     // The calendar's own titles, sorted by what the rule makes of them.
     const from = mondayOf(ui.cursor);
     const list = C.events.filter((e) => calOf(e) === rulesCal && e.s >= from && e.s < addDays(from, 14)).sort((a, b) => a.s - b.s);
@@ -2895,21 +2935,20 @@
   $("rules-invited").onchange = () => ((rulesDraft.invited = $("rules-invited").checked), paintRules());
   for (const r of document.querySelectorAll("[name=rules-others]")) r.onchange = () => (rulesDraft.others = r.value);
   $("rules-cancel").onclick = $("rules-close").onclick = () => ($("cal-rules").hidden = true);
-  $("rules-remove").onclick = () => {
-    setPref(rulesCal, { rule: null });
-    $("cal-rules").hidden = true;
-    renderCalList();
-    renderMain();
-    toast(`${rulesCal.name}: every event is yours again`, "info");
+  $("rules-on").onchange = () => {
+    paintRules();
+    if ($("rules-on").checked) $("rules-letter").focus();
   };
   $("rules-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
-    if (!rulesDraft.letter) rulesDraft.letter = "?";
-    setPref(rulesCal, { rule: structuredClone(rulesDraft) });
+    const had = !!pref(rulesCal).rule;
+    const on = $("rules-on").checked;
+    if (on && !rulesDraft.letter) rulesDraft.letter = "?";
+    setPref(rulesCal, { color: colorDraft || null, rule: on ? structuredClone(rulesDraft) : null });
     $("cal-rules").hidden = true;
     renderCalList();
     renderMain();
-    toast(`${rulesCal.name}: only the events with [${rulesDraft.letter}] are yours`, "info");
+    toast(on ? `${rulesCal.name}: only the events with [${rulesDraft.letter}] are yours` : had ? `${rulesCal.name}: every event is yours again` : `${rulesCal.name}: saved`, "info");
   });
 
   $("avail-toggle").onclick = toggleAvail;

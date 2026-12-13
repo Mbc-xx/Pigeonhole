@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod advisories;
+pub mod backup;
 pub mod board;
 pub mod calendar;
 pub mod files;

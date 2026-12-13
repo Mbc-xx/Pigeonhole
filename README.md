@@ -190,6 +190,8 @@ variables come from there.
 - **Which events are mine.** On a shared calendar, a letter in the title
   ("[M] Offer review") marks the events that involve you; the others can be
   faded or hidden, and never count as busy.
+- **Your own colors.** A calendar's settings (the gear beside it) pick its
+  color, only in Pigeonhole: Google and Outlook keep theirs.
 - **Free times while you write.** The Free times button opens, beside the
   composer, the days ahead and when you are free; pick times and they go in the
   email, or hold them in your calendar. "Put the link in the email" writes an event's meeting link, named
@@ -317,12 +319,24 @@ From the settings button, grouped in tabs:
   and colors, and the automatic rules for new Inbox emails.
 - **Appearance**: theme (shared or per account), interface size, preview lines
   and compact actions, previewed while you choose.
-- **Storage**: where attachments are saved, the copy on this computer, export
-  and import of the settings.
+- **Storage**: where attachments are saved, the copy on this computer, the
+  encrypted backup, export and import of one account's settings.
 
 They are stored as TOML files in the configuration folder
 (`~/Library/Application Support/Pigeonhole` on macOS), one folder per account.
 Nothing is synced to the cloud, and removing the app leaves these files in place.
+
+**Backup.** Settings → Storage → Backup saves everything in one encrypted file:
+every account and calendar, columns, rules, links to emails, notes, next steps,
+snoozed emails, colors. Passwords and sign-ins are never in it; they stay in the
+system keychain. The file is locked with AES-256 and a passphrase of your own
+(kept in the keychain, and nobody can recover it if you forget it). Backing up
+automatically writes a new file a few minutes after every change, in a folder
+you choose: pick one synced by iCloud Drive, OneDrive or Dropbox and a broken
+computer loses nothing. The newest 14 are kept. "Restore from backup…", also on
+the sign-in screen of a new computer, shows what the file holds before
+replacing anything; then you sign in to each account again.
+
 "Export settings…" saves columns, signatures, rules, folders, tasks, next steps,
 the Todo order, snoozed emails and settings (never a password) to a JSON file;
 "Import settings…" applies it on another computer, Mac or Windows (tasks, next
