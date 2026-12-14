@@ -224,6 +224,8 @@
   /// Days off (by the working days in Settings) can be left out of the views.
   const isWorkday = (d) => (C.settings?.work_days || [1, 2, 3, 4, 5]).includes(isoDay(d));
   const showWeekends = () => local.get("cal-weekends") !== "0";
+  /// Events that meet: cards over each other (the default), or someone else's in a lane at the right.
+  const othersInLane = () => local.get("cal-layout") === "lane";
   const shownDays = (dates) => (showWeekends() || dates.length === 1 ? dates : dates.filter(isWorkday));
 
   /// The top bar's switch says which section is shown; the mail's own sidebar entry
@@ -446,7 +448,7 @@
     $("cal-view-label").textContent = VIEWS.find((v) => v[0] === ui.view)?.[1] || "Week";
   }
 
-  /// One menu for how the calendar is shown: the views, then the weekend. The keys
+  /// One menu for how the calendar is shown: the views, the weekend, how events that meet lie. The keys
   /// are written beside each line, so they are learnt by looking.
   const VIEWS = [
     ["day", "Day", "D"],
@@ -467,7 +469,7 @@
       item.setAttribute("role", role);
       item.setAttribute("aria-checked", String(on));
       if (!on) item.querySelector("svg").style.visibility = "hidden";
-      item.append(el("kbd", "menu-key", key));
+      if (key) item.append(el("kbd", "menu-key", key));
       return item;
     };
     const menu = popMenuAt(r.right, r.bottom + 4, (m) => {
@@ -477,6 +479,13 @@
       const we = line("Show weekends", "E", showWeekends(), "menuitemcheckbox", toggleWeekends);
       if (ui.view === "day" || ui.view === "agenda") we.disabled = true;
       m.append(el("div", "menu-sep"), we);
+      const timed = ui.view === "day" || ui.view === "week";
+      const lay = (text, lane) => {
+        const item = line(text, "", othersInLane() === lane, "menuitemradio", () => (local.set("cal-layout", lane ? "lane" : ""), render()));
+        item.disabled = !timed;
+        return item;
+      };
+      m.append(el("div", "menu-sep"), lay("Events over each other", false), lay("Others' events in a lane", true));
     }, true);
     b.setAttribute("aria-expanded", "true");
     const items = [...menu.querySelectorAll("button:not(:disabled)")];
@@ -557,11 +566,17 @@
         }
         for (const p of placeEvents(yours, d, sc, [min, max])) out.push(Object.assign(p, { x: p.x * (1 - gutter), w: p.w * (1 - gutter) }));
         if (fold) {
-          // The week has no room for their titles: one strip says someone is busy, and how many.
-          const s = Math.min(...others.map((e) => +e.s));
-          const en = Math.max(...others.map((e) => +e.e));
-          const [p] = placeEvents([{ ...others[0], s: new Date(s), e: new Date(en) }], d, sc, [min, max]);
-          out.push(Object.assign(p, { e: others[0], fold: others, x: 1 - gutter, w: gutter }));
+          // The week's lane is narrow: each of their events at its own time with the start of its
+          // title; those that meet each other share one strip, the first title and how many more.
+          const chains = [];
+          for (const o of others.sort((a, b) => a.s - b.s)) {
+            const c = chains.at(-1);
+            c && o.s < c.end ? (c.list.push(o), (c.end = Math.max(c.end, +o.e))) : chains.push({ list: [o], end: +o.e });
+          }
+          for (const { list: c, end } of chains) {
+            const [p] = placeEvents([{ ...c[0], e: new Date(end) }], d, sc, [min, max]);
+            out.push(Object.assign(p, { e: c[0], x: 1 - gutter, w: gutter, lane: true }, c.length > 1 ? { fold: c } : {}));
+          }
         } else for (const p of placeEvents(others, d, sc, [min, max])) out.push(Object.assign(p, { x: 1 - gutter + p.x * gutter, w: p.w * gutter }));
       }
       return [...placeEvents(plain, d, sc, [min, max]), ...out];
@@ -617,6 +632,59 @@
     return spots;
   }
 
+  /// Cards over each other, as in Google Calendar: what starts later lies on what started
+  /// before. Yours hang from the left, someone else's from the right, each a step further
+  /// in than the one it covers; a covered card's words move to where it still shows.
+  function stackEvents(list, d, sc, [min, max] = [0, 24 * 60]) {
+    const isOther = (e) => !e.own && involvement(e) === "others";
+    const meet = (a, b) => a.s < b.e && b.s < a.e;
+    const STEP = 0.12, WIDE = 0.75;
+    const spots = [...list]
+      .sort((a, b) => a.s - b.s || b.e - a.e)
+      .map((e) => {
+        const s = Math.max(min, e.s < d ? 0 : minutes(e.s));
+        const en = Math.min(max, e.e >= addDays(d, 1) ? 24 * 60 : minutes(e.e));
+        const from = sc.y(s), to = sc.y(en);
+        const height = Math.max(to - from - 2, TITLE_LINE);
+        return { e, other: isOther(e), top: from + 1, height, over: height > to - from - 2 };
+      });
+    spots.forEach((p, i) => {
+      const before = spots.slice(0, i).filter((q) => q.other === p.other && meet(q.e, p.e)).length;
+      // Alone with its own kind, a card takes the whole day.
+      const w = spots.some((q) => q.other !== p.other && meet(q.e, p.e)) ? WIDE : 1;
+      const step = Math.min(before * STEP, w - 0.25);
+      Object.assign(p, p.other ? { x: 1 - w, w: w - step } : { x: step, w: w - step });
+    });
+    // What starts later lies on top; at the same time yours lie on someone else's.
+    [...spots]
+      .sort((a, b) => !!a.e.own - !!b.e.own || a.e.s - b.e.s || b.other - a.other || b.e.e - a.e.e)
+      // A short card drawn taller than its time lies on the next, as it did before it.
+      .forEach((p, i) => (p.z = 10 + i + (p.over ? 40 : 0)));
+    const W = (document.querySelector("#cal-main .tg-col")?.clientWidth || 140) * 0.9;
+    const room = (p, t) => Math.floor((t.w * p.w * W - 12) / 6.6) * Math.floor((t.h - 4) / TITLE_LINE);
+    for (const p of spots) {
+      p.room = p.height;
+      const cover = spots.filter((q) => q.z > p.z && q.x < p.x + p.w - 0.001 && p.x < q.x + q.w - 0.001 && q.top < p.top + p.height && p.top < q.top + q.height);
+      if (!cover.length) continue;
+      const y0 = Math.max(0, Math.min(...cover.map((q) => q.top)) - p.top);
+      const y1 = Math.min(p.height, Math.max(...cover.map((q) => q.top + q.height)) - p.top);
+      // The widest stretch, left to right, that nothing on top hides.
+      let gaps = [[p.x, p.x + p.w]];
+      for (const q of cover) gaps = gaps.flatMap(([a, z]) => [[a, Math.min(z, q.x)], [Math.max(a, q.x + q.w), z]].filter(([g, h]) => h - g > 0.001));
+      const [ga, gz] = gaps.sort((g, h) => h[1] - h[0] - (g[1] - g[0]))[0] || [p.x, p.x];
+      const parts = [
+        { x: 0, w: 1, y: 0, h: y0, where: "top" },
+        { x: 0, w: 1, y: y1, h: p.height - y1, where: "below" },
+        { x: (ga - p.x) / p.w, w: (gz - ga) / p.w, y: 0, h: p.height, where: "side" },
+      ].filter((t) => t.w * p.w * W > 14 && t.h >= TITLE_LINE);
+      // The top is where a title is looked for: it stays there when it fits whole.
+      const top = parts.find((t) => t.where === "top");
+      const text = top && room(p, top) >= (p.e.title || "").length ? top : parts.sort((g, h) => room(p, h) - room(p, g))[0];
+      if (text) Object.assign(p, { text, room: text.h });
+    }
+    return spots;
+  }
+
   /// A card whose title does not fit grows while the pointer (or the focus) is on it,
   /// to the whole width of its day and the height its title needs, over its neighbours,
   /// and goes back to its place when it leaves. It never leaves its day.
@@ -653,7 +721,7 @@
       inner.style.height = saved.inner;
       inner.style.setProperty("--lines", saved.lines);
       saved = null;
-      setTimeout(() => !saved && box.classList.remove("grown"), 300);
+      setTimeout(() => !saved && box.classList.remove("grown"), 380);
     };
     box.addEventListener("pointerenter", grow);
     box.addEventListener("pointerleave", () => setTimeout(shrink, 0));
@@ -661,13 +729,15 @@
     box.addEventListener("blur", () => setTimeout(shrink, 0));
   }
 
-  /// Someone else's events beside yours, in the week: one narrow strip with how many.
+  /// Someone else's events that meet each other beside yours, in the week: one strip, the first title and how many more.
   function foldBox({ e, x, w, top, height, fold }, free = FREE_EDGE) {
     const box = el("div", "ev others fold");
     box.style.setProperty("--cal", colorOf(calOf(e)));
     const width = `(100% - min(${free}px, 15%))`;
     Object.assign(box.style, { top: top + "px", height: height + "px", left: `calc(${width} * ${x} + 1px)`, width: `calc(${width} * ${w} - 2px)` });
-    if (fold.length > 1) box.append(el("span", "n", String(fold.length)));
+    const ft = el("span", "ft");
+    ft.append(...titleParts(fold[0].title));
+    box.append(ft, el("span", "n", `+${fold.length - 1}`));
     // Grown on hover, the strip lists them; a click on one opens it.
     const list = el("div", "in fold-list");
     for (const o of fold) {
@@ -700,11 +770,17 @@
     return box;
   }
 
+  /// A title's leading letters ("[LR] ") apart from its words, so a narrow lane can show the words first.
+  function titleParts(title = "") {
+    const m = /^(\[[A-Za-z]+\])\s*/.exec(title);
+    return m ? [el("span", "lt", m[1] + " "), el("span", null, title.slice(m[0].length))] : [el("span", null, title)];
+  }
+
   /// An event's card on a day: its title first, its time if there is room left.
-  function eventBox({ e, x, w, top, height, room, cut = 0, pad = 0, over, fold }, free = FREE_EDGE) {
+  function eventBox({ e, x, w, top, height, room, cut = 0, pad = 0, over, fold, lane, z, text }, free = FREE_EDGE) {
     if (fold) return foldBox({ e, x, w, top, height, fold }, free);
     const c = calOf(e);
-    const box = tag(el("div", evClass(e, "ev") + (room < 24 ? " short" : "") + (over ? " over" : "")), e);
+    const box = tag(el("div", evClass(e, "ev") + (room < 24 ? " short" : "") + (over ? " over" : "") + (lane ? " lane" : "")), e);
     box.style.setProperty("--cal", colorOf(c));
     const width = `(100% - min(${free}px, 15%))`;
     box.style.top = top + "px";
@@ -713,12 +789,19 @@
     box.style.width = `calc(${width} * ${w} - ${4 + cut}px)`;
     const inner = el("div", "in");
     inner.style.height = room + "px";
+    if (z) box.style.zIndex = z;
+    // Covered in part: the words go where the card still shows.
+    if (text) {
+      box.classList.add("stacked", "text-" + text.where);
+      Object.assign(inner.style, { left: text.x * 100 + "%", top: text.y + "px", width: text.w * 100 + "%" });
+    }
     if (pad) inner.style.marginTop = pad + "px";
     inner.style.setProperty("--lines", Math.max(1, Math.floor((room - 6) / TITLE_LINE)));
     const t = el("div", "t");
     // No room for the time line: the start goes before the title.
-    if (room < 30) t.append(el("span", "tm", hm(e.s) + " "));
-    t.append(el("span", null, e.title));
+    // In the week's narrow lane every letter goes to the title: the start shows when it grows.
+    if (room < 30 && !text) t.append(el("span", "tm", hm(e.s) + " "));
+    t.append(...titleParts(e.title));
     inner.append(t);
     if (room >= 30) {
       const h = el("div", "h");
@@ -736,7 +819,7 @@
     box.setAttribute("aria-label", `${e.title}, ${hm(e.s)} – ${hm(e.e)}, ${c?.name || ""}`);
     // Someone else's card is narrow: its whole title shows on hover.
     if (involvement(e) === "others") box.title = `${e.title}, ${hm(e.s)} – ${hm(e.e)}`;
-    growOnHover(box, inner);
+    growOnHover(box, inner, !!lane);
     box.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
@@ -868,7 +951,8 @@
       }
       // Events crossing midnight show their part of the day.
       const dayEvents = list.filter((e) => !e.all_day && e.s < addDays(d, 1) && e.e > d);
-      for (const spot of placeEvents(dayEvents, d, sc, undefined, { gutter: ui.view === "day" ? 0.3 : 0.16, fold: ui.view !== "day" })) {
+      const spots = othersInLane() ? placeEvents(dayEvents, d, sc, undefined, { gutter: ui.view === "day" ? 0.3 : 0.22, fold: ui.view !== "day" }) : stackEvents(dayEvents, d, sc);
+      for (const spot of spots) {
         const { e } = spot;
         if (spot.fold) {
           col.append(eventBox(spot));

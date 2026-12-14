@@ -60,9 +60,9 @@ test("a shared calendar shows only my events; the others come back faded on requ
   const name = day.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   app.run(`[...document.querySelectorAll("#mini-month .mini-grid button")].find((b) => b.title === ${JSON.stringify(name)}).click()`);
   await wait(20);
-  const titles = () => app.get(`[...document.querySelectorAll("#cal-main .ev .t span")].map((s) => s.textContent)`);
+  const titles = () => app.get(`[...document.querySelectorAll("#cal-main .ev .t")].map((s) => s.textContent)`);
   assert.deepEqual(titles().sort(), ["[M] Offer review", "[am] Maybe meeting"]);
-  assert.equal(app.get(`document.querySelector("#cal-main .ev.maybe .t span").textContent`), "[am] Maybe meeting");
+  assert.equal(app.get(`document.querySelector("#cal-main .ev.maybe .t").textContent`), "[am] Maybe meeting");
   const allDayTitles = () => app.get(`[...document.querySelectorAll("#cal-main .ev-allday")].map((s) => s.textContent)`);
   assert.deepEqual(allDayTitles(), ["[M] Trade fair"]);
   const show = app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0]`);
@@ -70,7 +70,7 @@ test("a shared calendar shows only my events; the others come back faded on requ
   show.click();
   await wait(20);
   assert.deepEqual(titles().sort(), ["[L] Supplier call", "[M] Offer review", "[am] Maybe meeting"]);
-  assert.equal(app.get(`document.querySelector("#cal-main .ev.others .t span").textContent`), "[L] Supplier call");
+  assert.equal(app.get(`document.querySelector("#cal-main .ev.others .t").textContent`), "[L] Supplier call");
   assert.deepEqual(allDayTitles().sort(), ["Luca: holiday", "[M] Trade fair"]);
 });
 
@@ -126,7 +126,7 @@ test("the calendar beside the email shows my events and the maybes, never the ot
   const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
   const row = `document.querySelector('#avail-days .ad[data-day="${key}"]')`;
   assert.ok(app.get(`!!${row}`), "the day is shown");
-  const titles = app.get(`[...${row}.querySelectorAll(".ev .t span")].map((s) => s.textContent).sort()`);
+  const titles = app.get(`[...${row}.querySelectorAll(".ev .t")].map((s) => s.textContent).sort()`);
   assert.deepEqual(titles, ["[M] Offer review", "[am] Maybe meeting"], "mine and maybe, not someone else's");
   // 00–09 squeezed to 8 px an hour, then 40 px an hour: 11:00 is 72 + 80 px down.
   app.run(`(() => {
@@ -177,30 +177,106 @@ async function openWeekOf(app, title) {
   return (t) => app.get(`(() => { const b = ${find(t)}; const n = (v) => Number(/([\\d.]+) \\* \\(/.exec(v)[1]); return { x: n(b.style.left), w: n(b.style.width), top: parseFloat(b.style.top), height: parseFloat(b.style.height), room: parseFloat(b.querySelector(".in").style.height) }; })()`);
 }
 
-test("a short event keeps its minimum height and lies on the next, which starts at its own time with its title below", async () => {
+const r2 = (v) => Math.round(v * 100) / 100;
+const zOf = (app, t) => Number(app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)})).style.zIndex`));
+const cardOf = (t) => `[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)}))`;
+
+test("events over each other lie like cards: the later one on top, a step in, the covered title moves below", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[M] Long one", 15, 20], ["p", "[M] Parallel", 15.1, 16], ["r", "[M] Alone", 21, 22]]) });
+  const at = await openWeekOf(app, "Long one");
+  const [long, parallel, alone] = ["Long one", "Parallel", "Alone"].map(at);
+  assert.deepEqual([long.x, long.w, r2(parallel.x), r2(parallel.w), alone.x, alone.w], [0, 1, 0.12, 0.88, 0, 1]);
+  assert.ok(zOf(app, "Parallel") > zOf(app, "Long one"), "the later one on top");
+  assert.ok(app.get(`${cardOf("Long one")}.classList.contains("text-below")`), "the long one's title below the one on it");
+  assert.ok(parseFloat(app.get(`${cardOf("Long one")}.querySelector(".in").style.top`)) > 0);
+  assert.ok(!app.get(`${cardOf("Alone")}.classList.contains("stacked")`), "alone, as usual");
+});
+
+test("events that start together lie on each other, each a step further in", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["a", "[M] Call with Daniel", 12, 15], ["b", "[M] Lunch order", 12, 13], ["c", "[M] Print proofs", 12, 12.75], ["d", "[M] Quick note", 12.25, 13]]) });
+  const at = await openWeekOf(app, "Call with Daniel");
+  const [a, b, c, d] = ["Call with Daniel", "Lunch order", "Print proofs", "Quick note"].map(at);
+  assert.deepEqual([a, b, c, d].map((p) => r2(p.x)), [0, 0.12, 0.24, 0.36]);
+  assert.ok(a.top === b.top && b.top === c.top, "the same start, the same top");
+  assert.ok(zOf(app, "Call with Daniel") < zOf(app, "Lunch order") && zOf(app, "Lunch order") < zOf(app, "Print proofs") && zOf(app, "Print proofs") < zOf(app, "Quick note"));
+});
+
+test("a short event keeps its minimum height and lies on the next, whose title moves below it", async () => {
   const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["s1", "[M] Quick check", 7, 7 + 5 / 60], ["s2", "[M] Early call", 7 + 5 / 60, 8]]) });
   const at = await openWeekOf(app, "Quick check");
   const [a, b] = [at("Quick check"), at("Early call")];
-  assert.deepEqual([a.x, a.w, b.x, b.w], [0, 1, 0, 1]);
   assert.ok(a.height >= 15 && b.top < a.top + a.height, "the next starts at its time, under the short one");
-  const card = (t) => `[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)}))`;
-  assert.ok(app.get(`${card("Quick check")}.classList.contains("over")`), "the short one lies on top");
-  assert.ok(parseFloat(app.get(`${card("Early call")}.querySelector(".in").style.marginTop`)) >= a.top + a.height - b.top, "the title of the next moves below it");
-  assert.match(app.get(`${card("Quick check")}.querySelector(".t").textContent`), /^07:00 /, "no room for the time line: the start before the title");
+  assert.ok(app.get(`${cardOf("Quick check")}.classList.contains("over")`));
+  assert.ok(zOf(app, "Quick check") > zOf(app, "Early call"), "the short one lies on top");
+  assert.ok(parseFloat(app.get(`${cardOf("Early call")}.querySelector(".in").style.top`)) >= a.top + a.height - b.top, "the title of the next moves below it");
 });
 
-test("overlapping events lie on each other like cards; only titles that would be covered are side by side", async () => {
-  const app = await openApp({
-    handlers: fakeCalendar(nextWorkday(), [
-      ["l", "[M] Long one", 15, 20], ["p", "[M] Parallel", 15.1, 16], ["q", "[M] On top", 17, 18], ["r", "[M] Alone", 21, 22],
-    ]),
-  });
-  const at = await openWeekOf(app, "Long one");
-  const [long, parallel, top, alone] = ["Long one", "Parallel", "On top", "Alone"].map(at);
-  assert.deepEqual([long.x, long.w, parallel.x, parallel.w], [0, 0.5, 0.5, 0.5], "nearly the same start");
-  assert.deepEqual([top.x, top.w], [0.1, 0.9], "on the long one, wide");
-  assert.deepEqual([alone.x, alone.w], [0, 1]);
-  assert.ok(long.room < top.top - long.top, "the title of the one below stays clear of the one above");
+test("yours hang from the left, someone else's from the right, and what starts later lies on top", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75], ["r", "[R] Room booking", 12, 13]]) });
+  const at = await openWeekOf(app, "Call the printer");
+  app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
+  await wait(20);
+  const [m, l, r] = ["Call the printer", "Release check", "Room booking"].map(at);
+  assert.deepEqual([m.x, m.w], [0, 0.75], "yours from the left");
+  assert.deepEqual([r2(l.x), r2(l.w), r2(r.x), r2(r.w)], [0.25, 0.63, 0.25, 0.75], "theirs from the right, the later a step in");
+  assert.ok(zOf(app, "Room booking") < zOf(app, "Release check") && zOf(app, "Release check") < zOf(app, "Call the printer"), "by start; the longer below");
+  assert.ok(!app.get(`!!document.querySelector("#cal-main .ev.fold")`), "every event its own card");
+});
+
+test("with the lane chosen, in the week someone else's events beside yours keep a lane at the right with their titles", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75], ["r", "[R] Room booking", 12, 12.5], ["p", "[P] Parking slot", 12.6, 13]]) });
+  app.run(`local.set("cal-layout", "lane")`);
+  const at = await openWeekOf(app, "Call the printer");
+  app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
+  await wait(20);
+  const m = at("Call the printer");
+  assert.deepEqual([m.x, m.w], [0, 0.78], "yours keep the width, never covered");
+  // Alone, theirs is a card of its own, its words first.
+  const lone = `[...document.querySelectorAll("#cal-main .tg-col .ev.lane")].find((b) => b.textContent.includes("Parking slot"))`;
+  assert.ok(app.get(`!!${lone} && !${lone}.classList.contains("fold")`), "its own card");
+  assert.equal(app.get(`${lone}.querySelector(".lt").textContent`), "[P] ", "the letters apart, hidden in the lane");
+  assert.match(app.get(`${lone}.style.left`), /0\.78/);
+  // Two that meet each other share one strip: the first title and how many more.
+  const strip = `document.querySelector("#cal-main .tg-col .ev.fold")`;
+  assert.equal(app.get(`${strip}.querySelector(".n").textContent`), "+1");
+  assert.match(app.get(`${strip}.querySelector(".ft").textContent`), /^\[[LR]\] (Release check|Room booking)$/);
+  const rows = app.get(`[...${strip}.querySelectorAll(".fold-row")].map((r) => r.textContent)`);
+  assert.deepEqual([...rows].sort(), ["12:00–12:30 [L] Release check", "12:00–12:30 [R] Room booking"], "each with its time");
+  assert.match(app.get(`${strip}.getAttribute("aria-label")`), /^2 events not yours: .*Release check.*Room booking|^2 events not yours: .*Room booking.*Release check/);
+  assert.match(app.get(`${strip}.style.left`), /0\.78/);
+});
+
+test("with the lane chosen, in the day someone else's events beside yours keep their titles in a lane at the right", async () => {
+  const day = nextWorkday();
+  const app = await openApp({ handlers: fakeCalendar(day, [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12, 12.75]]) });
+  app.run(`local.set("cal-layout", "lane")`);
+  await openWeekOf(app, "Call the printer");
+  app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
+  await wait(20);
+  app.run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }))`);
+  await wait(20);
+  await app.until(() => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].some((b) => b.textContent.includes("Call the printer"))`) || (app.$("cal-next").click(), false), "the day");
+  const left = (t) => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)})).style.left`);
+  assert.match(left("Release check"), /0\.7/, "the lane at the right");
+  assert.ok(!app.get(`!!document.querySelector("#cal-main .ev.fold")`), "not folded");
+});
+
+test("the View menu chooses how events that meet lie, in the day and the week", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75]]) });
+  await openWeekOf(app, "Call the printer");
+  app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
+  await wait(20);
+  const items = () => app.get(`[...document.querySelectorAll(".view-menu button")].filter((b) => /over each other|in a lane/.test(b.textContent)).map((b) => b.textContent.trim() + ":" + b.getAttribute("aria-checked"))`);
+  app.$("cal-view-menu").click();
+  assert.deepEqual([...items()], ["Events over each other:true", "Others' events in a lane:false"]);
+  app.run(`[...document.querySelectorAll(".view-menu button")].find((b) => /in a lane/.test(b.textContent)).click()`);
+  await wait(20);
+  assert.equal(app.get(`local.get("cal-layout")`), "lane");
+  assert.ok(app.get(`!!document.querySelector("#cal-main .ev.lane, #cal-main .ev.fold")`), "theirs in the lane");
+  app.$("cal-view-menu").click();
+  app.run(`[...document.querySelectorAll(".view-menu button")].find((b) => /over each other/.test(b.textContent)).click()`);
+  await wait(20);
+  assert.ok(!app.get(`!!document.querySelector("#cal-main .ev.lane, #cal-main .ev.fold")`), "back to cards over each other");
 });
 
 test("an invitation shows its day before answering, and is added with the organizer's link", async () => {
@@ -441,44 +517,6 @@ test("the details show the place without the meeting link, which is on the Join 
   assert.ok(!lines.some((l) => l.includes(LINK)));
 });
 
-test("events that start together are side by side, however many, each at its own time", async () => {
-  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["a", "[M] Call with Daniel", 12, 15], ["b", "[M] Lunch order", 12, 13], ["c", "[M] Print proofs", 12, 12.75], ["d", "[M] Quick note", 12.25, 13]]) });
-  const at = await openWeekOf(app, "Call with Daniel");
-  const [a, b, c, d] = ["Call with Daniel", "Lunch order", "Print proofs", "Quick note"].map(at);
-  assert.deepEqual([a.x, a.w, b.x, b.w, c.x, c.w, d.x, d.w], [0, 0.25, 0.25, 0.25, 0.5, 0.25, 0.75, 0.25], "four columns");
-  assert.ok(a.top === b.top && b.top === c.top, "the same start, the same top");
-  assert.ok(d.top > a.top + 5, "a quarter later, a little lower");
-});
-
-test("in the week, someone else's events beside yours fold into one strip at the right that lists them", async () => {
-  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75], ["r", "[R] Room booking", 12, 13]]) });
-  const at = await openWeekOf(app, "Call the printer");
-  app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
-  await wait(20);
-  const m = at("Call the printer");
-  assert.deepEqual([m.x, m.w], [0, 0.84], "yours keep the width, never covered");
-  const strip = `document.querySelector("#cal-main .tg-col .ev.fold")`;
-  assert.equal(app.get(`${strip}.querySelector(".n").textContent`), "2");
-  const rows = app.get(`[...${strip}.querySelectorAll(".fold-row")].map((r) => r.textContent)`);
-  assert.deepEqual([...rows].sort(), ["12:00–12:30 [L] Release check", "12:00–13:00 [R] Room booking"], "each with its time");
-  assert.match(app.get(`${strip}.getAttribute("aria-label")`), /^2 events not yours: .*Release check.*Room booking|^2 events not yours: .*Room booking.*Release check/);
-  assert.match(app.get(`${strip}.style.left`), /0\.84/);
-});
-
-test("in the day, someone else's events beside yours keep their titles in a lane at the right", async () => {
-  const day = nextWorkday();
-  const app = await openApp({ handlers: fakeCalendar(day, [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12, 12.75]]) });
-  await openWeekOf(app, "Call the printer");
-  app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
-  await wait(20);
-  app.run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }))`);
-  await wait(20);
-  await app.until(() => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].some((b) => b.textContent.includes("Call the printer"))`) || (app.$("cal-next").click(), false), "the day");
-  const left = (t) => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)})).style.left`);
-  assert.match(left("Release check"), /0\.7/, "the lane at the right");
-  assert.ok(!app.get(`!!document.querySelector("#cal-main .ev.fold")`), "not folded");
-});
-
 test("an event opens with the keyboard and the focus comes back to it", async () => {
   const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["k", "[M] Keyboard check", 10, 11]]) });
   await openWeekOf(app, "Keyboard check");
@@ -544,7 +582,7 @@ test("with an email open, the top bar's search first puts the email aside", asyn
   assert.ok(app.$("composer").classList.contains("minimized"), "the search would filter a board nobody sees");
 });
 
-test("one View menu: the views with their keys, then the weekend", async () => {
+test("one View menu: the views with their keys, the weekend, how events that meet lie", async () => {
   const day = nextWorkday();
   const app = await openApp({ handlers: fakeCalendar(day) });
   await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
@@ -553,7 +591,7 @@ test("one View menu: the views with their keys, then the weekend", async () => {
   await app.until(() => app.$("cal-view-label").textContent === "Week", "the view's name on the button");
   app.$("cal-view-menu").click();
   const lines = app.get(`[...document.querySelectorAll(".view-menu button")].map((b) => [b.textContent, b.getAttribute("aria-checked")])`);
-  assert.deepEqual(lines, [["DayD", "false"], ["WeekW", "true"], ["2 weeksX", "false"], ["MonthM", "false"], ["AgendaA", "false"], ["Show weekendsE", "true"]]);
+  assert.deepEqual(lines, [["DayD", "false"], ["WeekW", "true"], ["2 weeksX", "false"], ["MonthM", "false"], ["AgendaA", "false"], ["Show weekendsE", "true"], ["Events over each other", "true"], ["Others' events in a lane", "false"]]);
   assert.equal(app.$("cal-view-menu").getAttribute("aria-expanded"), "true");
   app.run(`[...document.querySelectorAll(".view-menu button")][3].click()`);
   await wait(20);
@@ -561,7 +599,7 @@ test("one View menu: the views with their keys, then the weekend", async () => {
   assert.equal(app.get(`!!document.querySelector(".view-menu")`), false, "the menu closes");
   // The weekend from the same menu.
   app.$("cal-view-menu").click();
-  app.run(`[...document.querySelectorAll(".view-menu button")].at(-1).click()`);
+  app.run(`[...document.querySelectorAll(".view-menu button")].find((b) => b.textContent.startsWith("Show weekends")).click()`);
   await wait(20);
   assert.equal(app.get(`local.get("cal-weekends")`), "0", "weekends hidden");
 });
