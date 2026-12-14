@@ -1948,3 +1948,23 @@ body:has(#composer:not([hidden]):not(.minimized)):not(:has(#reader:not([hidden])
 .login-restore { margin: 14px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
 .login-restore[hidden] { display: none; }
 .login-restore .link-button { display: inline; font-size: inherit; color: var(--accent-ink); }
+
+/* Someone else's events beside yours, folded into a strip in the week; the start time before a short title; a short card lies on the next. */
+.ev.fold { display: flex; justify-content: center; padding-top: 3px; border-radius: 5px; }
+.ev.fold .n { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ev .t .tm { font-weight: 500; opacity: .75; font-variant-numeric: tabular-nums; }
+.ev.over { z-index: 3; }
+
+/* A card whose title is cut grows on hover or focus to its whole day, then shrinks back. */
+.ev.grown { z-index: 7; box-shadow: var(--shadow-lift); transition: left .28s cubic-bezier(.2, .8, .2, 1), width .28s cubic-bezier(.2, .8, .2, 1), height .28s cubic-bezier(.2, .8, .2, 1), box-shadow .2s; }
+.ev.grown.others { background: color-mix(in srgb, var(--cal) 8%, var(--card)); }
+@media (prefers-reduced-motion: reduce) { .ev.grown { transition: none; } }
+.ev.grown .t { white-space: normal; }
+.ev.grown .in { flex-flow: column nowrap; }
+.ev.fold .fold-list { display: none; }
+.ev.fold.grown { display: block; padding-top: 0; border-radius: 7px; }
+.ev.fold.grown .n { display: none; }
+.ev.fold.grown .fold-list { display: block; padding: 3px 6px; }
+.ev.fold .fold-row { font-size: 11.5px; line-height: 15px; padding: 1px 0; white-space: normal; }
+.ev.fold .fold-row + .fold-row { border-top: 1px dashed color-mix(in srgb, var(--cal) 35%, var(--card)); margin-top: 2px; padding-top: 3px; }
+.ev.fold .fold-row:hover span:last-child { text-decoration: underline; }
