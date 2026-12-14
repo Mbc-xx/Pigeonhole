@@ -528,11 +528,44 @@
 
   /// Where the timed events of day `d` are drawn, like cards: one that starts later
   /// lies on the earlier ones, a little further right, so each title keeps its width.
-  /// Two that start within minutes of each other are side by side, never more. `sc` gives the
+  /// Those that start within minutes of each other are side by side, however many, as in
+  /// Google Calendar, yours on the left and twice as wide as someone else's; each card
+  /// starts at its own time, never lower. `sc` gives the
   /// height of a minute; only the part between minutes `min` and `max` is drawn.
   /// Each spot is { e, x, w (shares of the width), top, height, room (px before the
   /// next event on top of it) }, in the order they go on the page.
-  function placeEvents(list, d, sc, [min, max] = [0, 24 * 60]) {
+  function placeEvents(list, d, sc, [min, max] = [0, 24 * 60], { gutter = 0, fold = false } = {}) {
+    // Someone else's events never cover yours: where they meet, they keep a lane at the right.
+    if (gutter) {
+      const isOther = (e) => !e.own && involvement(e) === "others";
+      const meetE = (a, b) => a.s < b.e && b.s < a.e;
+      // Groups of events that overlap, one after the other.
+      const groups = [];
+      for (const e of [...list].sort((a, b) => a.s - b.s)) {
+        const g = groups.at(-1);
+        g && e.s < g.end ? (g.list.push(e), (g.end = Math.max(g.end, +e.e))) : groups.push({ list: [e], end: +e.e });
+      }
+      const out = [];
+      // Groups where nobody else's event meets yours are laid out together, as usual.
+      const plain = [];
+      for (const { list: g } of groups) {
+        const others = g.filter(isOther);
+        const yours = g.filter((e) => !isOther(e));
+        if (!others.length || !yours.length || !others.some((o) => yours.some((y) => meetE(o, y)))) {
+          plain.push(...g);
+          continue;
+        }
+        for (const p of placeEvents(yours, d, sc, [min, max])) out.push(Object.assign(p, { x: p.x * (1 - gutter), w: p.w * (1 - gutter) }));
+        if (fold) {
+          // The week has no room for their titles: one strip says someone is busy, and how many.
+          const s = Math.min(...others.map((e) => +e.s));
+          const en = Math.max(...others.map((e) => +e.e));
+          const [p] = placeEvents([{ ...others[0], s: new Date(s), e: new Date(en) }], d, sc, [min, max]);
+          out.push(Object.assign(p, { e: others[0], fold: others, x: 1 - gutter, w: gutter }));
+        } else for (const p of placeEvents(others, d, sc, [min, max])) out.push(Object.assign(p, { x: 1 - gutter + p.x * gutter, w: p.w * gutter }));
+      }
+      return [...placeEvents(plain, d, sc, [min, max]), ...out];
+    }
     const spots = [...list]
       // What a view is about (an invitation) lies on all the rest.
       .sort((a, b) => !!a.own - !!b.own || a.s - b.s || b.e - a.e)
@@ -547,52 +580,147 @@
     const SIDE_BY_SIDE = 20 * 60000;
     const rows = [];
     for (const p of spots) {
-      const row = !p.e.own && rows.find((r) => r.length < 2 && !r[0].e.own && p.e.s - r[0].e.s < SIDE_BY_SIDE && r.some((q) => meet(p, q)));
+      const row = !p.e.own && rows.find((r) => !r[0].e.own && p.e.s - r[0].e.s < SIDE_BY_SIDE && r.some((q) => meet(p, q)));
       row ? row.push(p) : rows.push([p]);
     }
-    // A row lies a step further right than the latest row it covers.
+    // A row lies a step further right than the latest row it covers, and leaves the
+    // right edge of what it covers in sight, so its end shows.
     const done = [];
     for (const row of rows) {
       const below = done.filter((r) => r.some((q) => row.some((p) => meet(p, q)))).at(-1);
-      const x = below ? Math.min(0.6, below[0].x + 0.1) : 0;
-      row.forEach((p, i) => Object.assign(p, { x: x + ((1 - x) / row.length) * i, w: (1 - x) / row.length }));
+      const x = below ? Math.min(0.6, Math.min(...below.map((q) => q.x)) + 0.1) : 0;
+      const weight = (p) => (involvement(p.e) === "others" ? 1 : 2);
+      const sum = row.reduce((t, p) => t + weight(p), 0);
+      let at = x;
+      const order = [...row].sort((a, b) => weight(b) - weight(a));
+      for (const p of order) {
+        const w = ((1 - x) * weight(p)) / sum;
+        Object.assign(p, { x: at, w });
+        at += w;
+      }
+      if (below) order.at(-1).cut = 10;
       done.push(row);
     }
-    // A short one is drawn taller than its time: the next starts a few pixels lower.
-    // One lying on another never hides that one's title.
+    // Every card starts at its own time. A short one is drawn taller than its time and
+    // lies on the next, whose title moves down below it.
     spots.forEach((p, i) => {
       p.top = p.from + 1;
-      for (const q of spots.slice(0, i)) {
-        if (!across(p, q)) continue;
-        if (!meet(p, q)) p.top = Math.max(p.top, q.top + q.height + 1);
-        else if (!p.e.own) p.top = Math.max(p.top, q.top + TITLE_LINE + 2);
-      }
-      p.height = Math.max(p.to - 1, p.top + TITLE_LINE) - p.top;
+      p.pad = 0;
+      p.height = Math.max(p.to - p.from - 2, TITLE_LINE);
+      p.over = p.height > p.to - p.from - 2;
+      for (const q of spots.slice(0, i)) if (across(p, q) && !meet(p, q) && q.over) p.pad = Math.max(p.pad, q.top + q.height + 1 - p.top);
     });
     spots.forEach((p, i) => {
-      p.room = p.height;
-      if (!p.e.own) for (const q of spots.slice(i + 1)) if (meet(p, q) && across(p, q)) p.room = Math.min(p.room, Math.max(TITLE_LINE, q.top - p.top - 1));
+      p.room = p.height - p.pad;
+      if (!p.e.own) for (const q of spots.slice(i + 1)) if (meet(p, q) && across(p, q)) p.room = Math.min(p.room, Math.max(TITLE_LINE, q.top - p.top - 1 - p.pad));
     });
     return spots;
   }
 
+  /// A card whose title does not fit grows while the pointer (or the focus) is on it,
+  /// to the whole width of its day and the height its title needs, over its neighbours,
+  /// and goes back to its place when it leaves. It never leaves its day.
+  function growOnHover(box, inner, always = false) {
+    let saved = null;
+    const cut = () => always || [...box.querySelectorAll(".t, .h")].some((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1) || box.querySelector(".t")?.scrollHeight > inner.clientHeight;
+    const grow = () => {
+      const col = box.parentElement;
+      if (saved || !col || box.classList.contains("dragging") || !cut()) return;
+      const width = col.clientWidth - 4;
+      // How tall it needs to be at that width: measured on a copy out of sight.
+      const probe = box.cloneNode(true);
+      Object.assign(probe.style, { width: width + "px", height: "auto", visibility: "hidden", left: "2px" });
+      probe.classList.remove("short");
+      probe.classList.add("grown");
+      const pin = probe.querySelector(".in");
+      Object.assign(pin.style, { height: "auto", maxHeight: "none" });
+      pin.style.setProperty("--lines", 6);
+      col.append(probe);
+      const height = Math.max(box.offsetHeight, probe.offsetHeight + 2);
+      probe.remove();
+      saved = { left: box.style.left, width: box.style.width, height: box.style.height, inner: inner.style.height, lines: inner.style.getPropertyValue("--lines") };
+      box.style.left = box.offsetLeft + "px";
+      box.style.width = box.offsetWidth + "px";
+      box.classList.add("grown");
+      void box.offsetWidth;
+      Object.assign(box.style, { left: "2px", width: width + "px", height: height + "px" });
+      inner.style.height = height + "px";
+      inner.style.setProperty("--lines", 6);
+    };
+    const shrink = () => {
+      if (!saved || box.matches(":hover") || box === document.activeElement) return;
+      Object.assign(box.style, { left: saved.left, width: saved.width, height: saved.height });
+      inner.style.height = saved.inner;
+      inner.style.setProperty("--lines", saved.lines);
+      saved = null;
+      setTimeout(() => !saved && box.classList.remove("grown"), 300);
+    };
+    box.addEventListener("pointerenter", grow);
+    box.addEventListener("pointerleave", () => setTimeout(shrink, 0));
+    box.addEventListener("focus", () => box.matches(":focus-visible") && grow());
+    box.addEventListener("blur", () => setTimeout(shrink, 0));
+  }
+
+  /// Someone else's events beside yours, in the week: one narrow strip with how many.
+  function foldBox({ e, x, w, top, height, fold }, free = FREE_EDGE) {
+    const box = el("div", "ev others fold");
+    box.style.setProperty("--cal", colorOf(calOf(e)));
+    const width = `(100% - min(${free}px, 15%))`;
+    Object.assign(box.style, { top: top + "px", height: height + "px", left: `calc(${width} * ${x} + 1px)`, width: `calc(${width} * ${w} - 2px)` });
+    if (fold.length > 1) box.append(el("span", "n", String(fold.length)));
+    // Grown on hover, the strip lists them; a click on one opens it.
+    const list = el("div", "in fold-list");
+    for (const o of fold) {
+      const row = el("div", "fold-row");
+      row.append(el("span", "tm", `${hm(o.s)}–${hm(o.e)} `), el("span", null, o.title));
+      row.addEventListener("click", (ev) => (ev.stopPropagation(), openPeek(o, box)));
+      list.append(row);
+    }
+    box.append(list);
+    list.style.height = height + "px";
+    growOnHover(box, list, true);
+    const label = fold.map((o) => `${o.title}, ${hm(o.s)} – ${hm(o.e)}`).join("\n");
+    const said = (fold.length > 1 ? `${fold.length} events not yours: ` : "Not yours: ") + label.replace(/\n/g, "; ");
+    box.tabIndex = 0;
+    box.setAttribute("role", "button");
+    box.setAttribute("aria-label", said);
+    const open = (x0, y0) =>
+      popMenuAt(x0, y0, (m) => {
+        m.classList.add("ev-menu");
+        for (const o of fold) m.append(menuButton("calendar", `${hm(o.s)}–${hm(o.e)}  ${o.title}`, () => (closeConvMenu(), openPeek(o, box))));
+      });
+    box.addEventListener("click", (ev) => (ev.stopPropagation(), open(ev.clientX, ev.clientY)));
+    box.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    box.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      const r = box.getBoundingClientRect();
+      open(r.left, r.bottom);
+    });
+    return box;
+  }
+
   /// An event's card on a day: its title first, its time if there is room left.
-  function eventBox({ e, x, w, top, height, room }, free = FREE_EDGE) {
+  function eventBox({ e, x, w, top, height, room, cut = 0, pad = 0, over, fold }, free = FREE_EDGE) {
+    if (fold) return foldBox({ e, x, w, top, height, fold }, free);
     const c = calOf(e);
-    const box = tag(el("div", evClass(e, "ev") + (room < 24 ? " short" : "")), e);
+    const box = tag(el("div", evClass(e, "ev") + (room < 24 ? " short" : "") + (over ? " over" : "")), e);
     box.style.setProperty("--cal", colorOf(c));
     const width = `(100% - min(${free}px, 15%))`;
     box.style.top = top + "px";
     box.style.height = height + "px";
     box.style.left = `calc(${width} * ${x} + 2px)`;
-    box.style.width = `calc(${width} * ${w} - 4px)`;
+    box.style.width = `calc(${width} * ${w} - ${4 + cut}px)`;
     const inner = el("div", "in");
     inner.style.height = room + "px";
+    if (pad) inner.style.marginTop = pad + "px";
     inner.style.setProperty("--lines", Math.max(1, Math.floor((room - 6) / TITLE_LINE)));
     const t = el("div", "t");
+    // No room for the time line: the start goes before the title.
+    if (room < 30) t.append(el("span", "tm", hm(e.s) + " "));
     t.append(el("span", null, e.title));
     inner.append(t);
-    if (room >= 24) {
+    if (room >= 30) {
       const h = el("div", "h");
       h.append(el("span", null, `${hm(e.s)} – ${hm(e.e)}`));
       if (e.meet_url) h.append(icon("video"));
@@ -606,6 +734,9 @@
     box.tabIndex = 0;
     box.setAttribute("role", "button");
     box.setAttribute("aria-label", `${e.title}, ${hm(e.s)} – ${hm(e.e)}, ${c?.name || ""}`);
+    // Someone else's card is narrow: its whole title shows on hover.
+    if (involvement(e) === "others") box.title = `${e.title}, ${hm(e.s)} – ${hm(e.e)}`;
+    growOnHover(box, inner);
     box.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
@@ -737,8 +868,12 @@
       }
       // Events crossing midnight show their part of the day.
       const dayEvents = list.filter((e) => !e.all_day && e.s < addDays(d, 1) && e.e > d);
-      for (const spot of placeEvents(dayEvents, d, sc)) {
+      for (const spot of placeEvents(dayEvents, d, sc, undefined, { gutter: ui.view === "day" ? 0.3 : 0.16, fold: ui.view !== "day" })) {
         const { e } = spot;
+        if (spot.fold) {
+          col.append(eventBox(spot));
+          continue;
+        }
         const c = calOf(e);
         const box = eventBox(spot);
         if (ui.selected === e) box.classList.add("selected");

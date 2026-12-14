@@ -177,12 +177,16 @@ async function openWeekOf(app, title) {
   return (t) => app.get(`(() => { const b = ${find(t)}; const n = (v) => Number(/([\\d.]+) \\* \\(/.exec(v)[1]); return { x: n(b.style.left), w: n(b.style.width), top: parseFloat(b.style.top), height: parseFloat(b.style.height), room: parseFloat(b.querySelector(".in").style.height) }; })()`);
 }
 
-test("a short event before work keeps its minimum height and the next starts under it, both in full width", async () => {
+test("a short event keeps its minimum height and lies on the next, which starts at its own time with its title below", async () => {
   const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["s1", "[M] Quick check", 7, 7 + 5 / 60], ["s2", "[M] Early call", 7 + 5 / 60, 8]]) });
   const at = await openWeekOf(app, "Quick check");
   const [a, b] = [at("Quick check"), at("Early call")];
   assert.deepEqual([a.x, a.w, b.x, b.w], [0, 1, 0, 1]);
-  assert.ok(a.height >= 15 && b.top >= a.top + a.height, "one under the other");
+  assert.ok(a.height >= 15 && b.top < a.top + a.height, "the next starts at its time, under the short one");
+  const card = (t) => `[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)}))`;
+  assert.ok(app.get(`${card("Quick check")}.classList.contains("over")`), "the short one lies on top");
+  assert.ok(parseFloat(app.get(`${card("Early call")}.querySelector(".in").style.marginTop`)) >= a.top + a.height - b.top, "the title of the next moves below it");
+  assert.match(app.get(`${card("Quick check")}.querySelector(".t").textContent`), /^07:00 /, "no room for the time line: the start before the title");
 });
 
 test("overlapping events lie on each other like cards; only titles that would be covered are side by side", async () => {
@@ -437,13 +441,42 @@ test("the details show the place without the meeting link, which is on the Join 
   assert.ok(!lines.some((l) => l.includes(LINK)));
 });
 
-test("three events at the same time: two side by side, the third lies on them below their titles", async () => {
-  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["a", "[M] Call with Daniel", 12, 13], ["b", "[M] Lunch order", 12, 12.5], ["c", "[M] Print proofs", 12.25, 13]]) });
+test("events that start together are side by side, however many, each at its own time", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["a", "[M] Call with Daniel", 12, 15], ["b", "[M] Lunch order", 12, 13], ["c", "[M] Print proofs", 12, 12.75], ["d", "[M] Quick note", 12.25, 13]]) });
   const at = await openWeekOf(app, "Call with Daniel");
-  const [a, b, c] = ["Call with Daniel", "Lunch order", "Print proofs"].map(at);
-  assert.deepEqual([a.w, b.w], [0.5, 0.5]);
-  assert.ok(c.x > 0 && c.x < 0.5 && c.w > 0.5, "the third is indented and wide");
-  assert.ok(c.top >= a.top + 15, "below the titles it lies on");
+  const [a, b, c, d] = ["Call with Daniel", "Lunch order", "Print proofs", "Quick note"].map(at);
+  assert.deepEqual([a.x, a.w, b.x, b.w, c.x, c.w, d.x, d.w], [0, 0.25, 0.25, 0.25, 0.5, 0.25, 0.75, 0.25], "four columns");
+  assert.ok(a.top === b.top && b.top === c.top, "the same start, the same top");
+  assert.ok(d.top > a.top + 5, "a quarter later, a little lower");
+});
+
+test("in the week, someone else's events beside yours fold into one strip at the right that lists them", async () => {
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75], ["r", "[R] Room booking", 12, 13]]) });
+  const at = await openWeekOf(app, "Call the printer");
+  app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
+  await wait(20);
+  const m = at("Call the printer");
+  assert.deepEqual([m.x, m.w], [0, 0.84], "yours keep the width, never covered");
+  const strip = `document.querySelector("#cal-main .tg-col .ev.fold")`;
+  assert.equal(app.get(`${strip}.querySelector(".n").textContent`), "2");
+  const rows = app.get(`[...${strip}.querySelectorAll(".fold-row")].map((r) => r.textContent)`);
+  assert.deepEqual([...rows].sort(), ["12:00–12:30 [L] Release check", "12:00–13:00 [R] Room booking"], "each with its time");
+  assert.match(app.get(`${strip}.getAttribute("aria-label")`), /^2 events not yours: .*Release check.*Room booking|^2 events not yours: .*Room booking.*Release check/);
+  assert.match(app.get(`${strip}.style.left`), /0\.84/);
+});
+
+test("in the day, someone else's events beside yours keep their titles in a lane at the right", async () => {
+  const day = nextWorkday();
+  const app = await openApp({ handlers: fakeCalendar(day, [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12, 12.75]]) });
+  await openWeekOf(app, "Call the printer");
+  app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
+  await wait(20);
+  app.run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }))`);
+  await wait(20);
+  await app.until(() => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].some((b) => b.textContent.includes("Call the printer"))`) || (app.$("cal-next").click(), false), "the day");
+  const left = (t) => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)})).style.left`);
+  assert.match(left("Release check"), /0\.7/, "the lane at the right");
+  assert.ok(!app.get(`!!document.querySelector("#cal-main .ev.fold")`), "not folded");
 });
 
 test("an event opens with the keyboard and the focus comes back to it", async () => {
