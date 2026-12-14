@@ -1950,21 +1950,37 @@ body:has(#composer:not([hidden]):not(.minimized)):not(:has(#reader:not([hidden])
 .login-restore .link-button { display: inline; font-size: inherit; color: var(--accent-ink); }
 
 /* Someone else's events beside yours, folded into a strip in the week; the start time before a short title; a short card lies on the next. */
-.ev.fold { display: flex; justify-content: center; padding-top: 3px; border-radius: 5px; }
-.ev.fold .n { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ev.fold { display: flex; flex-direction: column; padding: 2px 3px; border-radius: 5px; }
+.ev.fold .ft { font-size: 11px; font-weight: 600; line-height: 14px; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ev.lane:not(.grown) .lt, .ev.lane:not(.grown) .t .tm, .ev.fold .ft .lt { display: none; }
+/* The week's lane spends its lines on the title, broken anywhere; the time is where it sits. */
+.ev.lane:not(.grown) .in { padding: 2px 3px; }
+.ev.lane:not(.grown) .t { display: -webkit-box; white-space: normal; overflow-wrap: anywhere; font-size: 11px; line-height: 14px; }
+.ev.lane.short:not(.grown) .t { -webkit-line-clamp: 1; }
+.ev.lane:not(.grown) .h { display: none; }
+.ev.fold .n { font-size: 10.5px; font-weight: 600; line-height: 13px; opacity: .75; font-variant-numeric: tabular-nums; }
 .ev .t .tm { font-weight: 500; opacity: .75; font-variant-numeric: tabular-nums; }
 .ev.over { z-index: 3; }
 
 /* A card whose title is cut grows on hover or focus to its whole day, then shrinks back. */
-.ev.grown { z-index: 7; box-shadow: var(--shadow-lift); transition: left .28s cubic-bezier(.2, .8, .2, 1), width .28s cubic-bezier(.2, .8, .2, 1), height .28s cubic-bezier(.2, .8, .2, 1), box-shadow .2s; }
+.ev.grown { z-index: 7; box-shadow: var(--shadow-lift); transition: left .36s cubic-bezier(.2, .8, .2, 1), width .36s cubic-bezier(.2, .8, .2, 1), height .36s cubic-bezier(.2, .8, .2, 1), box-shadow .2s; }
 .ev.grown.others { background: color-mix(in srgb, var(--cal) 8%, var(--card)); }
 @media (prefers-reduced-motion: reduce) { .ev.grown { transition: none; } }
 .ev.grown .t { white-space: normal; }
 .ev.grown .in { flex-flow: column nowrap; }
 .ev.fold .fold-list { display: none; }
 .ev.fold.grown { display: block; padding-top: 0; border-radius: 7px; }
-.ev.fold.grown .n { display: none; }
+.ev.fold.grown .n, .ev.fold.grown .ft { display: none; }
 .ev.fold.grown .fold-list { display: block; padding: 3px 6px; }
 .ev.fold .fold-row { font-size: 11.5px; line-height: 15px; padding: 1px 0; white-space: normal; }
 .ev.fold .fold-row + .fold-row { border-top: 1px dashed color-mix(in srgb, var(--cal) 35%, var(--card)); margin-top: 2px; padding-top: 3px; }
 .ev.fold .fold-row:hover span:last-child { text-decoration: underline; }
+
+/* cards over each other; a covered card's words sit where it still shows. */
+.ev.stacked .in { position: absolute; }
+.ev.stacked.grown .in { position: static; width: auto !important; }
+.ev.text-side:not(.grown) .t { display: -webkit-box; white-space: normal; overflow-wrap: anywhere; font-size: 11px; line-height: 14px; }
+.ev.text-side:not(.grown) .in { padding: 2px 3px; }
+.ev.text-below:not(.grown) .in { border-top: 1px dotted color-mix(in srgb, var(--cal) 40%, transparent); }
+.ev.grown, .ev.dragging { z-index: 90 !important; }
+.ev.selected { z-index: 80 !important; }

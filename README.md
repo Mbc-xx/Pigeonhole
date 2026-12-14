@@ -175,8 +175,10 @@ variables come from there.
   accounts (Settings → Calendar) and see their calendars together, each in its
   own color. The View menu picks day, week, two weeks, month or agenda (D, W, X,
   M, A) and shows or hides the weekend (E); in month and two weeks every event
-  is a one-line bar, and a day with more says how many. The + beside Today
-  makes a new event (N).
+  is a one-line bar, and a day with more says how many. In day and week,
+  events that meet lie over each other like cards, yours from the left and
+  others' from the right, the later on top; the same menu can keep others'
+  events in a lane at the right instead. The + beside Today makes a new event (N).
 - **Events with their meeting.** Create, move and stretch events by dragging;
   the editor adds a Teams or Google Meet link, or one of your own (Zoom, Webex…),
   and invites guests. Join with one button, answer invitations (Yes / Maybe /
