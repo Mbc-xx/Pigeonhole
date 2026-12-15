@@ -668,6 +668,8 @@ fn has_remote_content(html: &str) -> bool {
 /// Cleans a signature written or pasted in the settings editor.
 pub fn sanitize_signature(html: &str) -> String {
     ammonia::Builder::default()
+        .add_tags(["font"])
+        .add_tag_attributes("font", ["color", "face", "size"])
         .url_schemes(["data", "mailto", "http", "https"].into_iter().collect())
         // data-signature marks the signature block in drafts written in the editor.
         .add_generic_attributes(["style", "align", "width", "height", "data-signature"])
@@ -677,13 +679,16 @@ pub fn sanitize_signature(html: &str) -> String {
 }
 
 /// Strips scripts, forms and iframes. Remote image addresses are kept: whether
-/// they load is decided by the reader's Content-Security-Policy.
+/// they load is decided by the reader's Content-Security-Policy. The text colors
+/// of the `<style>` blocks are kept, on the tags they are for.
 fn sanitize_html(html: &str) -> String {
     ammonia::Builder::default()
+        .add_tags(["font"])
+        .add_tag_attributes("font", ["color", "face", "size"])
         .url_schemes(["data", "mailto", "http", "https", "cid"].into_iter().collect())
         .add_generic_attributes(["style", "align", "bgcolor", "width", "height", "data-signature"])
         .link_rel(Some("noopener noreferrer"))
-        .clean(html)
+        .clean(&crate::mailcss::inline_text_styles(html))
         .to_string()
 }
 
@@ -1035,6 +1040,26 @@ Content-Transfer-Encoding: base64\r\n\
 \r\n\
 JVBERi0xLjQ=\r\n\
 --outer--\r\n";
+
+    #[test]
+    fn the_colors_of_an_answer_between_the_lines_stay() {
+        let raw = b"From: a@example.com\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+<html><head><style>span.EmailStyle18{color:#1F497D}</style></head><body><p>Question one?</p>\
+<p><font color=\"blue\" onclick=\"x()\">First answer</font></p>\
+<p><span class=\"EmailStyle18\">Second answer</span></p>\
+<p><span style=\"color:#0070C0\">Third answer</span></p></body></html>";
+        let html = parse_view(raw).html.unwrap();
+        assert!(html.contains("<font color=\"blue\">First answer</font>"), "{html}");
+        assert!(
+            html.contains("<span style=\"color:#1f497d;\">Second answer</span>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<span style=\"color:#0070C0\">Third answer</span>"),
+            "{html}"
+        );
+        assert!(!html.contains("EmailStyle18"), "{html}");
+    }
 
     #[test]
     fn inline_images_attachments_and_remote_content() {
