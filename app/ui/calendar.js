@@ -694,10 +694,12 @@
     const grow = () => {
       const col = box.parentElement;
       if (saved || !col || box.classList.contains("dragging") || !cut()) return;
-      const width = col.clientWidth - 4;
+      // A margin each side, so the slots of the events underneath stay in sight.
+      const edge = Math.max(6, Math.min(12, Math.round(col.clientWidth * 0.07)));
+      const width = col.clientWidth - 2 * edge;
       // How tall it needs to be at that width: measured on a copy out of sight.
       const probe = box.cloneNode(true);
-      Object.assign(probe.style, { width: width + "px", height: "auto", visibility: "hidden", left: "2px" });
+      Object.assign(probe.style, { width: width + "px", height: "auto", visibility: "hidden", left: edge + "px" });
       probe.classList.remove("short");
       probe.classList.add("grown");
       const pin = probe.querySelector(".in");
@@ -711,7 +713,7 @@
       box.style.width = box.offsetWidth + "px";
       box.classList.add("grown");
       void box.offsetWidth;
-      Object.assign(box.style, { left: "2px", width: width + "px", height: height + "px" });
+      Object.assign(box.style, { left: edge + "px", width: width + "px", height: height + "px" });
       inner.style.height = height + "px";
       inner.style.setProperty("--lines", 6);
     };
