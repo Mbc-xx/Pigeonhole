@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod files;
 pub mod imap;
 pub mod importance;
+mod mailcss;
 pub mod message;
 pub mod notes;
 pub mod oauth;
