@@ -4,7 +4,8 @@
 use crate::{err, AppState, CmdResult, CANCELLED};
 use kanbanmail_core::account::Provider;
 use kanbanmail_core::calendar::{
-    self, Api, CalendarInfo, CalendarSettings, CalendarStore, Change, Connection, Event, EventInput,
+    self, repeat::Repeat, Api, CalendarInfo, CalendarSettings, CalendarStore, Change, Connection, Event, EventInput,
+    Series,
 };
 use kanbanmail_core::{oauth, secret};
 use serde::Serialize;
@@ -302,6 +303,34 @@ pub async fn calendar_delete_event(conn: String, calendar: String, id: String) -
     with_api(&c, |api| {
         let (c, calendar, id) = (c.clone(), calendar.clone(), id.clone());
         async move { calendar::delete_event(&c, &api, &calendar, &id).await }
+    })
+    .await
+    .map_err(err)?;
+    refresh(&c, &calendar).await.ok();
+    Ok(())
+}
+
+/// A repeating event as a whole: its first event and its rule.
+#[tauri::command]
+pub async fn calendar_series(conn: String, calendar: String, id: String) -> CmdResult<Series> {
+    let settings = calendar::load_settings().map_err(err)?;
+    let c = find_conn(&settings, &conn)?;
+    with_api(&c, |api| {
+        let (c, calendar, id) = (c.clone(), calendar.clone(), id.clone());
+        async move { calendar::series(&c, &api, &calendar, &id).await }
+    })
+    .await
+    .map_err(err)
+}
+
+/// Deletes an event of a series and those after it: the series ends before it.
+#[tauri::command]
+pub async fn calendar_end_series(conn: String, calendar: String, id: String, rule: Repeat) -> CmdResult<()> {
+    let settings = calendar::load_settings().map_err(err)?;
+    let c = find_conn(&settings, &conn)?;
+    with_api(&c, |api| {
+        let (c, calendar, id, rule) = (c.clone(), calendar.clone(), id.clone(), rule.clone());
+        async move { calendar::end_series(&c, &api, &calendar, &id, &rule).await }
     })
     .await
     .map_err(err)?;

@@ -1087,10 +1087,13 @@
         async (scope) => {
           const ok = await moveEvent(e, to, scope);
           if (!ok) return;
-          toast(`${mode === "resize" ? "Now ends" : "Moved to"} ${fmt(to.s, { weekday: "short", day: "numeric", month: "short" })}, ${hm(to.s)} – ${hm(to.e)}`, "info", {
-            label: "Undo",
-            run: () => moveEvent({ ...e, s: to.s, e: to.e }, before, scope),
-          });
+          // A series split in two, or moved to other days, has no simple way back.
+          const back = scope === "one" || (scope === "all" && sameDay(before.s, to.s));
+          toast(
+            `${mode === "resize" ? "Now ends" : "Moved to"} ${fmt(to.s, { weekday: "short", day: "numeric", month: "short" })}, ${hm(to.s)} – ${hm(to.e)}`,
+            "info",
+            back ? { label: "Undo", run: () => moveEvent({ ...e, s: to.s, e: to.e }, before, scope) } : undefined,
+          );
         },
         redraw,
       );
@@ -1112,27 +1115,53 @@
       attendees: null,
       meet: "keep",
       link: "",
-      repeat: "",
+      repeat: null,
       has_meet: !!e.meet_url,
     };
   }
 
+  // ---------- repeating events ----------
+  const seriesKnown = new Map();
+  /// The whole series of an event: its first event and its rule. Read again for a
+  /// change (`fresh`): writing over an old copy could undo someone's work.
+  async function seriesOf(e, fresh) {
+    const k = `${e.conn}|${e.calendar}|${e.series}`;
+    if (fresh || !seriesKnown.has(k)) seriesKnown.set(k, repeatRules.series(await invoke("calendar_series", { conn: e.conn, calendar: e.calendar, id: e.series })));
+    return seriesKnown.get(k);
+  }
+  /// Saves a change of `e` with the times `t` for one event, for it and the following, or
+  /// for all; `chosen` is another rule, if any (null: no longer repeating).
+  async function saveChange(e, t, scope, input, chosen) {
+    let p;
+    if (!e.series) {
+      p = { change: { id: e.id, series: null, scope: "one" }, ...repeatRules.fresh(t, chosen) };
+    } else {
+      const S = scope === "one" ? null : await seriesOf(e, true);
+      p = repeatRules.change(S, e, t, scope, chosen);
+    }
+    const { change, ...times } = p;
+    try {
+      return await invoke("calendar_save_event", { conn: e.conn, calendar: e.calendar, change, input: { ...input, ...times } });
+    } finally {
+      seriesKnown.clear();
+    }
+  }
+
   async function moveEvent(e, to, scope) {
-    const change = { id: e.id, series: e.series || null, scope, shift: scope === "all" ? [secs(to.s) - secs(e.s), secs(to.e) - secs(e.e)] : null };
     // At once on the screen; the service's answer then replaces it.
     const local = C.events.find((x) => x.id === e.id && x.conn === e.conn);
     if (local) Object.assign(local, { s: to.s, e: to.e });
     renderMain();
     if (!$("avail").hidden) renderAvail();
     try {
-      await invoke("calendar_save_event", { conn: e.conn, calendar: e.calendar, change, input: inputOf(e, to) });
+      await saveChange(e, { ...to, all_day: e.all_day }, scope, inputOf(e, to));
       await loadCached();
       renderMain();
       return true;
     } catch (err) {
       await loadCached().catch(() => {});
       renderMain();
-      toast("Could not move the event: " + err);
+      toast(saveProblem(err, calOf(e), "move the event"));
       return false;
     }
   }
@@ -1536,7 +1565,11 @@
       p.append(l);
       return t;
     };
-    line("clock", whenText(e), e.series ? "Repeats" : null);
+    const when = line("clock", whenText(e), e.series ? "Repeats" : null);
+    if (e.series)
+      seriesOf(e)
+        .then((S) => S.r && when.lastElementChild.replaceChildren(repeatRules.label(S.r)))
+        .catch(() => {});
     line("calendar", c?.name || "", `${serviceOf(e.conn)} · ${addressOf(e.conn)}${c?.read_only ? " · read only" : ""}`);
     const rule = pref(c).rule;
     if (rule) {
@@ -1710,38 +1743,49 @@
       e,
       async (scope) => {
         closePeek();
-        const id = scope === "all" && e.series ? e.series : e.id;
         try {
-          await invoke("calendar_delete_event", { conn: e.conn, calendar: e.calendar, id });
+          const at = { conn: e.conn, calendar: e.calendar };
+          let all = scope === "all";
+          const S = scope === "following" ? await seriesOf(e, true) : null;
+          if (S && repeatRules.isFirst(e, S)) all = true;
+          if (S && !all) await invoke("calendar_end_series", { ...at, id: e.series, rule: repeatRules.endBefore(S, e) });
+          else await invoke("calendar_delete_event", { ...at, id: all && e.series ? e.series : e.id });
+          seriesKnown.clear();
           await loadCached();
           renderMain();
-          toast(`Deleted “${e.title}”${scope === "all" && e.series ? " and the rest of the series" : ""}`, "info");
+          toast(`Deleted “${e.title}”${!e.series || scope === "one" ? "" : all ? " and the rest of the series" : " and the following events"}`, "info");
         } catch (err) {
           toast(saveProblem(err, calOf(e), "delete the event"));
         }
       },
       null,
-      "Delete a repeating event",
-      "This event repeats. Delete only this one, or every event of the series?",
+      "Delete recurring event",
     );
   }
 
   // ---------- which events of a series ----------
-  function askSeries(e, then, cancel, title = "Change a repeating event", text = "This event repeats. Change only this one, or every event of the series?") {
+  /// As in Google Calendar: this event, this and the following, or all. Another
+  /// repetition (`ruleChanged`) cannot be of one event only.
+  function askSeries(e, then, cancel, title = "Edit recurring event", ruleChanged = false) {
     if (!e.series) return then("one");
     const box = $("cal-series");
+    const radios = [...box.querySelectorAll("[name=cal-scope]")];
     $("cal-series-q").textContent = title;
-    $("cal-series-text").textContent = text;
+    $("cal-series-one").hidden = radios[0].disabled = ruleChanged;
+    const first = radios[ruleChanged ? 1 : 0];
+    first.checked = true;
     box.hidden = false;
     const done = (scope) => {
       box.hidden = true;
-      $("cal-series-one").onclick = $("cal-series-all").onclick = $("cal-series-cancel").onclick = null;
+      $("cal-series-form").onsubmit = $("cal-series-cancel").onclick = null;
       scope ? then(scope) : cancel?.();
     };
-    $("cal-series-one").onclick = () => done("one");
-    $("cal-series-all").onclick = () => done("all");
+    $("cal-series-form").onsubmit = (ev) => {
+      ev.preventDefault();
+      done(radios.find((r) => r.checked).value);
+    };
     $("cal-series-cancel").onclick = () => done(null);
-    $("cal-series-one").focus();
+    first.focus();
   }
 
   // ---------- editor ----------
@@ -1801,9 +1845,7 @@
     $("ev-end").value = src.all_day ? hm(src.s) : hm(src.e);
     $("ev-date-end").value = dayKey(src.all_day ? addDays(src.e, -1) : src.e);
     $("ev-allday").checked = !!src.all_day;
-    $("ev-repeat").value = e?.series ? "series" : "";
-    $("ev-repeat").disabled = !!e;
-    $("ev-repeat").title = e ? "How an event repeats is set when it is created; change the series on the calendar's own page" : "";
+    openRepeat(e);
     $("ev-where").value = src.location || "";
     $("ev-link").value = draft.meet === "link" ? draft.link : "";
     $("ev-notes").value = src.notes || "";
@@ -1824,6 +1866,158 @@
     $("ev-title").focus();
     if (copying) $("ev-title").setSelectionRange($("ev-title").value.length, $("ev-title").value.length);
   }
+
+  // ---------- how the event repeats ----------
+  const formDay = () => repeatRules.dayNo(fromKey($("ev-date").value || dayKey(today())));
+
+  /// `draft.rep`: { r: the rule or null, day: the day it was written for, changed: by
+  /// hand, raw: a rule that is only kept, loading }.
+  function openRepeat(e) {
+    const rep = (draft.rep = { r: null, day: formDay(), changed: false, loading: !!e?.series });
+    renderRepeat();
+    if (!e?.series) return;
+    seriesOf(e, true)
+      .then((S) => {
+        if (draft.rep !== rep) return;
+        Object.assign(rep, { r: S.r, raw: S.r ? "" : S.raw, loading: false });
+        // The date may have been changed meanwhile.
+        rep.day = repeatRules.dayNo(e.s);
+        repeatFollowsDate();
+      })
+      .catch(() => {
+        if (draft.rep !== rep) return;
+        $("ev-repeat").title = "How it repeats could not be read: try again when the connection is back";
+      });
+  }
+
+  function renderRepeat() {
+    const sel = $("ev-repeat");
+    const { r, raw, loading } = draft.rep;
+    sel.replaceChildren();
+    const add = (text, value) => {
+      const o = el("option", null, text);
+      o.value = value;
+      sel.append(o);
+      return o;
+    };
+    sel.title = "";
+    sel.disabled = !!loading;
+    if (loading) return add("Repeats", "kept");
+    add("Does not repeat", "");
+    const list = repeatRules.presets(formDay());
+    list.forEach((p, i) => add(p.text, String(i)));
+    const at = r ? list.findIndex((p) => repeatRules.same(p.r, r)) : -1;
+    if (raw || (r && at < 0)) add(raw ? "Custom, set on the calendar's own page" : repeatRules.label(r), "kept");
+    add("Custom…", "custom");
+    sel.value = raw ? "kept" : !r ? "" : at < 0 ? "kept" : String(at);
+  }
+
+  /// "Weekly on Wednesday" becomes "Weekly on Thursday" when the date does.
+  function repeatFollowsDate() {
+    const rep = draft.rep;
+    const day = formDay();
+    if (rep.r && day !== rep.day) rep.r = repeatRules.move(rep.r, rep.day, day);
+    rep.day = day;
+    renderRepeat();
+  }
+
+  function pickRepeat() {
+    const v = $("ev-repeat").value;
+    if (v === "kept") return;
+    if (v === "custom") return openCustomRepeat();
+    setRepeat(v === "" ? null : repeatRules.presets(formDay())[v].r);
+  }
+  function setRepeat(r) {
+    Object.assign(draft.rep, { r, raw: "", changed: true });
+    renderRepeat();
+  }
+
+  let custom = null; // { days, month: the ways to say the day of the month }
+  function openCustomRepeat() {
+    const { NAMES, NTH, dateOf, key } = repeatRules;
+    const day = formDay();
+    const { d, w } = dateOf(day);
+    const r = draft.rep.r || { freq: "WEEKLY", interval: 1, days: [w] };
+    custom = { days: new Set(r.days || [w]), month: [{ monthday: d }] };
+    if (repeatRules.nthOf(day) < 5) custom.month.push({ nth: repeatRules.nthOf(day), wd: w });
+    if (repeatRules.isLast(day)) custom.month.push({ nth: -1, wd: w });
+    $("rep-interval").value = r.interval;
+    $("rep-freq").value = r.freq;
+    $("rep-month").replaceChildren(
+      ...custom.month.map((m, i) => {
+        const o = el("option", null, `Monthly on ${m.nth ? `the ${NTH[m.nth]} ${NAMES[m.wd]}` : `day ${m.monthday}`}`);
+        o.value = i;
+        return o;
+      }),
+    );
+    $("rep-month").value = Math.max(0, r.freq === "MONTHLY" ? custom.month.findIndex((m) => m.nth === r.nth) : 0);
+    const end = r.count ? "count" : r.until !== undefined ? "until" : "never";
+    document.querySelector(`[name=rep-end][value=${end}]`).checked = true;
+    $("rep-until").min = key(day);
+    $("rep-until").value = r.until !== undefined ? key(r.until) : "";
+    $("rep-count").value = r.count || "";
+    paintCustomRepeat();
+    $("cal-repeat").hidden = false;
+    $("rep-interval").select();
+  }
+
+  function paintCustomRepeat() {
+    const n = Number($("rep-interval").value) || 1;
+    const freq = $("rep-freq").value;
+    for (const o of $("rep-freq").options) o.textContent = o.textContent.replace(/s$/, "") + (n === 1 ? "" : "s");
+    $("rep-week").hidden = freq !== "WEEKLY";
+    $("rep-month").hidden = freq !== "MONTHLY";
+    $("rep-days").replaceChildren(
+      ...[1, 2, 3, 4, 5, 6, 0].map((d) => {
+        const b = el("button", null, repeatRules.NAMES[d][0]);
+        b.type = "button";
+        b.title = repeatRules.NAMES[d];
+        b.dataset.day = d;
+        b.setAttribute("aria-label", repeatRules.NAMES[d]);
+        b.setAttribute("aria-pressed", String(custom.days.has(d)));
+        b.onclick = () => {
+          // At least one day stays.
+          if (custom.days.has(d) && custom.days.size > 1) custom.days.delete(d);
+          else custom.days.add(d);
+          b.setAttribute("aria-pressed", String(custom.days.has(d)));
+        };
+        return b;
+      }),
+    );
+    // The ends Google proposes, until one is written.
+    const day = fromKey($("ev-date").value || dayKey(today()));
+    const [months, times] = { DAILY: [1, 30], WEEKLY: [3, 13], MONTHLY: [12, 12], YEARLY: [60, 5] }[freq];
+    if (!$("rep-until").value || $("rep-until").dataset.proposed === $("rep-until").value) {
+      $("rep-until").value = $("rep-until").dataset.proposed = dayKey(new Date(day.getFullYear(), day.getMonth() + months, day.getDate()));
+    }
+    if (!$("rep-count").value || $("rep-count").dataset.proposed === $("rep-count").value) $("rep-count").value = $("rep-count").dataset.proposed = String(times);
+    const end = document.querySelector("[name=rep-end]:checked").value;
+    $("rep-until").disabled = end !== "until";
+    $("rep-count").disabled = end !== "count";
+    $("rep-until").required = end === "until";
+    $("rep-count").required = end === "count";
+  }
+
+  function closeCustomRepeat() {
+    $("cal-repeat").hidden = true;
+    renderRepeat();
+    $("ev-repeat").focus();
+  }
+  function saveCustomRepeat(ev) {
+    ev.preventDefault();
+    const { m, d } = repeatRules.dateOf(formDay());
+    const freq = $("rep-freq").value;
+    const r = { freq, interval: Math.max(1, Math.round(Number($("rep-interval").value) || 1)) };
+    if (freq === "WEEKLY") r.days = repeatRules.inOrder([...custom.days]);
+    if (freq === "MONTHLY") Object.assign(r, custom.month[$("rep-month").value]);
+    if (freq === "YEARLY") Object.assign(r, { month: m, monthday: d });
+    const end = document.querySelector("[name=rep-end]:checked").value;
+    if (end === "count") r.count = Math.max(1, Math.round(Number($("rep-count").value) || 1));
+    if (end === "until") r.until = repeatRules.dayNo(fromKey($("rep-until").value));
+    setRepeat(r);
+    closeCustomRepeat();
+  }
+
   function closeEditor() {
     $("cal-editor").hidden = true;
     if (C.stale) setTimeout(() => ((C.stale = false), renderMain()));
@@ -2044,25 +2238,26 @@
       attendees: !editing || moved || guestsChanged ? draft.guests : null,
       meet: editing && draft.meet === "link" && link === draft.orig.link && draft.orig.meet === "link" && !moved ? "keep" : draft.meet,
       link: draft.meet === "link" ? link : "",
-      repeat: editing ? "" : $("ev-repeat").value,
+      repeat: null,
       ical_uid: invite?.uid || null,
       organizer: invite?.organizer || null,
       has_meet: !!editing && !moved && draft.orig.meet === "auto",
     };
     const where = `${c.name} · ${serviceOf(c.conn)}`;
     const wasCopy = !!copying;
+    const { r, changed } = draft.rep;
+    const chosen = changed ? r : undefined;
     const run = async (scope) => {
       $("ev-save").disabled = true;
       try {
         let created = null;
         if (!editing || moved) {
-          created = await invoke("calendar_save_event", { conn: c.conn, calendar: c.id, change: {}, input });
+          created = await invoke("calendar_save_event", { conn: c.conn, calendar: c.id, change: {}, input: { ...input, ...repeatRules.fresh(t, r) } });
           if (moved) await invoke("calendar_delete_event", { conn: editing.conn, calendar: editing.calendar, id: editing.id });
           if (copying) local.set("cal-copy-to", draft.cal);
           else if (!editing) local.set("cal-default", draft.cal);
         } else {
-          const change = { id: editing.id, series: editing.series || null, scope, shift: scope === "all" ? [secs(t.s) - secs(editing.s), secs(t.e) - secs(editing.e)] : null };
-          await invoke("calendar_save_event", { conn: c.conn, calendar: c.id, change, input });
+          await saveChange(editing, t, scope, input, chosen);
         }
         const saved = !editing && editingSaved;
         closeEditor();
@@ -2089,12 +2284,14 @@
         $("ev-save").disabled = false;
       }
     };
-    if (editing && !moved) askSeries(editing, run);
+    if (editing && !moved) askSeries(editing, run, null, undefined, changed);
     else run("one");
   }
 
   /// What went wrong, in words, with what to do next.
   function saveProblem(err, c, what) {
+    // Said here, not by the service.
+    if (err instanceof Error) return `Could not ${what}: ${err.message}.`;
     const text = String(err);
     const service = serviceOf(c?.conn || "");
     if (/network|offline|connect|timed? ?out|dns|resolve/i.test(text)) return `Could not ${what}: you seem to be offline. Try again when the connection is back.`;
@@ -2227,7 +2424,7 @@
     const start = ui.view === "day" && !sameDay(ui.cursor, today()) ? at(ui.cursor, C.settings?.work_from || "09:00") : s;
     openEditor(null, { s: start, e: new Date(+start + 3600000) });
   }
-  const dialogOpen = () => !$("cal-editor").hidden || !$("cal-rules").hidden || !$("cal-series").hidden;
+  const dialogOpen = () => !$("cal-editor").hidden || !$("cal-rules").hidden || !$("cal-series").hidden || !$("cal-repeat").hidden;
 
   // ---------- the composer: when you are free ----------
   const avail = { len: 0, picked: [], counted: null, weekends: new Set(), span: 0, stale: false };
@@ -2692,8 +2889,7 @@
     closePeek();
     askSeries(e, async (scope) => {
       try {
-        const change = { id: e.id, series: e.series || null, scope, shift: null };
-        await invoke("calendar_save_event", { conn: e.conn, calendar: e.calendar, change, input: { ...inputOf(e, { s: e.s, e: e.e }), attendees: guests } });
+        await saveChange(e, { s: e.s, e: e.e, all_day: e.all_day }, scope, { ...inputOf(e, { s: e.s, e: e.e }), attendees: guests });
         await loadCached();
         toast(`${add.map((g) => g.name || g.email).join(", ")} invited to “${e.title}”`, "info");
       } catch (err) {
@@ -3118,6 +3314,11 @@
     paintAllDay();
     checkConflict();
   };
+  $("ev-repeat").onchange = pickRepeat;
+  $("ev-date").addEventListener("change", repeatFollowsDate);
+  $("cal-repeat-form").addEventListener("submit", saveCustomRepeat);
+  $("rep-cancel").onclick = closeCustomRepeat;
+  for (const x of [$("rep-interval"), $("rep-freq"), ...document.querySelectorAll("[name=rep-end]")]) x.addEventListener("input", paintCustomRepeat);
   for (const id of ["ev-date", "ev-end", "ev-date-end"]) $(id).addEventListener("change", checkConflict);
   let lastStart = null;
   $("ev-start").addEventListener("focus", () => (lastStart = $("ev-start").value));
@@ -3257,6 +3458,8 @@
           ? closeAvailMenu
           : !$("cal-series").hidden
           ? () => $("cal-series-cancel").click()
+          : !$("cal-repeat").hidden
+          ? closeCustomRepeat
           : !$("cal-rules").hidden
             ? () => ($("cal-rules").hidden = true)
             : !$("ev-suggest").hidden

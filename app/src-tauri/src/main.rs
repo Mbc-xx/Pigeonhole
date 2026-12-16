@@ -2946,6 +2946,8 @@ fn main() {
             calendar::calendar_sync,
             calendar::calendar_save_event,
             calendar::calendar_delete_event,
+            calendar::calendar_series,
+            calendar::calendar_end_series,
             calendar::calendar_respond,
             calendar::calendar_by_uid,
             render_markdown,

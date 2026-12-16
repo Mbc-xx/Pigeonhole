@@ -1,6 +1,6 @@
 //! Dates and times as the calendar services write them, without a date library:
 //! RFC 3339 moments ("2026-12-10T09:00:00+01:00"), Graph's moments without an
-//! offset (UTC when asked so), and wall-clock times to be shifted by whole seconds.
+//! offset (UTC when asked so).
 
 /// Days since 1970-01-01 of a date of the proleptic Gregorian calendar.
 pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
@@ -70,13 +70,6 @@ pub fn parse_moment(s: &str) -> Option<i64> {
     Some(days * 86400 + h * 3600 + mi * 60 + sec - offset)
 }
 
-/// The wall-clock part of a moment, ignoring any offset: "2026-12-10T09:00:00".
-pub fn wall_clock(s: &str) -> Option<String> {
-    let s = s.trim();
-    let base = s.get(..19)?;
-    parse_moment(base).map(|_| base.to_string())
-}
-
 /// Seconds since 1970 as "2026-12-10T09:00:00" (UTC, no offset written).
 pub fn format_naive(t: i64) -> String {
     let days = t.div_euclid(86400);
@@ -97,12 +90,6 @@ pub fn format_utc(t: i64) -> String {
 pub fn format_date(days: i64) -> String {
     let (y, m, d) = civil_from_days(days);
     format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// A wall-clock time moved by some seconds: "2026-12-10T09:00:00" + 3600 → "…T10:00:00".
-pub fn shift_wall_clock(s: &str, by: i64) -> Option<String> {
-    let t = parse_moment(s.get(..19)?)?;
-    Some(format_naive(t + by))
 }
 
 /// 1 = Monday … 7 = Sunday.
@@ -140,19 +127,6 @@ mod tests {
         assert_eq!(parse_moment("2026-12-10"), None);
         assert_eq!(parse_moment("2026-12-10T09:00:00 Rome"), None);
         assert_eq!(format_utc(base), "2026-12-10T09:00:00Z");
-    }
-
-    #[test]
-    fn wall_clocks_shift_across_days_and_months() {
-        assert_eq!(
-            shift_wall_clock("2026-12-31T23:30:00", 3600).unwrap(),
-            "2027-01-01T00:30:00"
-        );
-        assert_eq!(
-            shift_wall_clock("2026-03-01T00:15:00.0000000", -1800).unwrap(),
-            "2026-02-28T23:45:00"
-        );
-        assert_eq!(wall_clock("2026-12-10T10:00:00+01:00").unwrap(), "2026-12-10T10:00:00");
     }
 
     #[test]

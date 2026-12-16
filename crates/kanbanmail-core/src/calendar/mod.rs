@@ -14,6 +14,7 @@
 
 pub mod google;
 pub mod graph;
+pub mod repeat;
 pub mod time;
 
 use crate::account::Provider;
@@ -94,6 +95,9 @@ pub struct Event {
     pub my_response: String,
     /// The repeating event this one belongs to.
     pub series: Option<String>,
+    /// When its series had it, before it was moved alone (seconds since 1970).
+    #[serde(default)]
+    pub original: Option<i64>,
     /// The id the event carries in invitations (iCalendar UID).
     pub ical_uid: String,
     /// The event on the service's own page.
@@ -134,9 +138,9 @@ pub struct EventInput {
     pub meet: String,
     #[serde(default)]
     pub link: String,
-    /// "", "weekly", "weekdays" or "monthly"; only when creating.
+    /// How it repeats: None leaves it as it is.
     #[serde(default)]
-    pub repeat: String,
+    pub repeat: Option<repeat::Repeat>,
     /// Adding an invitation: its UID and organizer, to stay the same event.
     #[serde(default)]
     pub ical_uid: Option<String>,
@@ -153,6 +157,8 @@ pub struct EventInput {
 pub enum Scope {
     #[default]
     One,
+    /// This one and those after it: the series ends before, and a new one starts here.
+    Following,
     All,
 }
 
@@ -441,9 +447,60 @@ pub struct Change {
     pub series: Option<String>,
     #[serde(default)]
     pub scope: Scope,
-    /// With `Scope::All`: seconds to move the series' start and end by.
+    /// With `Scope::All`: where the series' first event goes, when it moves.
     #[serde(default)]
-    pub shift: Option<(i64, i64)>,
+    pub first: Option<First>,
+    /// With `Scope::Following`: the rule that ends the old series before this event.
+    #[serde(default)]
+    pub before: Option<repeat::Repeat>,
+}
+
+/// The start and end of a series' first event, written as in `EventInput`.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct First {
+    pub start: String,
+    pub end: String,
+}
+
+/// A repeating event as a whole: its first event and its rule.
+#[derive(Debug, Clone, Serialize)]
+pub struct Series {
+    pub first: Event,
+    /// An RRULE without its name.
+    pub rule: String,
+}
+
+/// The whole series of an event.
+pub async fn series(conn: &Connection, api: &Api, calendar: &str, id: &str) -> Result<Series> {
+    let key = conn.key();
+    let (first, rule) = match conn.provider {
+        Provider::Microsoft => {
+            let v = graph::read_event(api, id).await?;
+            (
+                graph::event_of(&v, &key, calendar, &api.email),
+                repeat::from_graph(&v["recurrence"]),
+            )
+        }
+        _ => {
+            let v = google::read_event(api, calendar, id).await?;
+            (
+                google::event_of(&v, &key, calendar, &api.email),
+                repeat::from_google(&v["recurrence"]),
+            )
+        }
+    };
+    Ok(Series {
+        first: first.context("the series is no longer there")?,
+        rule,
+    })
+}
+
+/// Ends a series earlier: `rule` is its rule with the new end.
+pub async fn end_series(conn: &Connection, api: &Api, calendar: &str, id: &str, rule: &repeat::Repeat) -> Result<()> {
+    match conn.provider {
+        Provider::Microsoft => graph::set_rule(api, &graph::read_event(api, id).await?, rule).await,
+        _ => google::set_rule(api, calendar, &google::read_event(api, calendar, id).await?, rule).await,
+    }
 }
 
 /// Creates an event, or changes one, or its whole series; a new event comes back.
@@ -796,6 +853,258 @@ mod tests {
             seen[0]
         );
         assert!(seen[1].contains("pageToken=p2"));
+    }
+
+    /// Like `fake_service`, but it returns each request line with its body.
+    async fn fake_with_bodies(
+        replies: Vec<(u16, serde_json::Value)>,
+    ) -> (String, tokio::task::JoinHandle<Vec<(String, serde_json::Value)>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let task = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            for (status, body) in replies {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let mut got = Vec::new();
+                let (head, sent) = loop {
+                    let mut buf = [0u8; 8192];
+                    let n = s.read(&mut buf).await.unwrap();
+                    got.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&got).to_string();
+                    if let Some((head, rest)) = text.split_once("\r\n\r\n") {
+                        let len = head
+                            .lines()
+                            .find_map(|l| l.to_lowercase().strip_prefix("content-length: ").map(str::to_string))
+                            .map_or(0, |l| l.parse::<usize>().unwrap());
+                        if rest.len() >= len {
+                            break (head.to_string(), rest.to_string());
+                        }
+                    }
+                    assert!(n > 0, "the request was cut");
+                };
+                let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1").to_string();
+                seen.push((line, serde_json::from_str(&sent).unwrap_or_default()));
+                let body = body.to_string();
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                s.write_all(reply.as_bytes()).await.unwrap();
+            }
+            seen
+        });
+        (base, task)
+    }
+
+    fn a_calendar(provider: Provider) -> (Connection, CalendarInfo) {
+        let conn = Connection {
+            provider,
+            email: "me@example.com".into(),
+        };
+        let cal = CalendarInfo {
+            conn: conn.key(),
+            id: "cal".into(),
+            name: "Work".into(),
+            color: String::new(),
+            read_only: false,
+            primary: true,
+            meet: String::new(),
+            meet_provider: String::new(),
+        };
+        (conn, cal)
+    }
+
+    fn rule(rule: &str, until: &str) -> Option<repeat::Repeat> {
+        Some(repeat::Repeat {
+            rule: rule.into(),
+            until: until.into(),
+        })
+    }
+
+    fn following(rule_before: Option<repeat::Repeat>) -> Change {
+        Change {
+            id: Some("s_3".into()),
+            series: Some("s".into()),
+            scope: Scope::Following,
+            before: rule_before,
+            ..Default::default()
+        }
+    }
+
+    fn the_new_times() -> EventInput {
+        EventInput {
+            title: "Sync".into(),
+            start: "2026-12-16T10:00:00".into(),
+            end: "2026-12-16T10:30:00".into(),
+            time_zone: "Europe/Rome".into(),
+            meet: "keep".into(),
+            has_meet: true,
+            repeat: rule("FREQ=WEEKLY;BYDAY=WE", ""),
+            ..Default::default()
+        }
+    }
+
+    fn google_series() -> serde_json::Value {
+        serde_json::json!({
+            "id": "s", "etag": "e", "iCalUID": "s@google.com", "summary": "Old", "description": "Agenda", "colorId": "5",
+            "organizer": {"self": true, "email": "me@example.com"},
+            "attendees": [{"email": "anna@example.com", "responseStatus": "accepted"}],
+            "conferenceData": {"conferenceId": "abc"},
+            "start": {"dateTime": "2026-12-02T09:00:00+01:00", "timeZone": "Europe/Rome"},
+            "end": {"dateTime": "2026-12-02T09:30:00+01:00", "timeZone": "Europe/Rome"},
+            "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=WE"]
+        })
+    }
+
+    #[tokio::test]
+    async fn this_and_following_on_google_ends_the_series_and_starts_another() {
+        let new = serde_json::json!({"id": "n", "start": {"dateTime": "2026-12-16T09:00:00Z"}});
+        let (base, server) = fake_with_bodies(vec![(200, google_series()), (200, google_series()), (200, new)]).await;
+        let api = Api::new(&base, "tok", "me@example.com").unwrap();
+        let (conn, cal) = a_calendar(Provider::Gmail);
+        let change = following(rule("FREQ=WEEKLY;BYDAY=WE;UNTIL=20261215", "20261215T225959Z"));
+        let made = save_event(&conn, &api, &cal, &change, &the_new_times()).await.unwrap();
+        assert_eq!(made.unwrap().id, "n");
+        let seen = server.await.unwrap();
+        assert!(seen[1].0.starts_with("PATCH /calendars/cal/events/s?"), "{}", seen[1].0);
+        assert_eq!(
+            seen[1].1,
+            serde_json::json!({"recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20261215T225959Z"]})
+        );
+        let b = &seen[2].1;
+        assert!(seen[2].0.starts_with("POST /calendars/cal/events?"));
+        assert_eq!(
+            (&b["summary"], &b["description"], &b["colorId"]),
+            (&"Sync".into(), &"Agenda".into(), &"5".into())
+        );
+        assert_eq!(
+            b["start"],
+            serde_json::json!({"dateTime": "2026-12-16T10:00:00", "timeZone": "Europe/Rome"})
+        );
+        assert_eq!(b["recurrence"][0], "RRULE:FREQ=WEEKLY;BYDAY=WE");
+        assert_eq!(b["attendees"][0]["email"], "anna@example.com");
+        assert_eq!(b["conferenceData"]["conferenceId"], "abc");
+        assert!(b.get("id").is_none() && b.get("iCalUID").is_none() && b.get("etag").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_series_that_could_not_be_split_comes_back_whole() {
+        let no = serde_json::json!({"error": {"message": "quota"}});
+        let (base, server) = fake_with_bodies(vec![
+            (200, google_series()),
+            (200, google_series()),
+            (403, no),
+            (200, google_series()),
+        ])
+        .await;
+        let api = Api::new(&base, "tok", "me@example.com").unwrap();
+        let (conn, cal) = a_calendar(Provider::Gmail);
+        let change = following(rule("FREQ=WEEKLY;BYDAY=WE;UNTIL=20261215", "20261215T225959Z"));
+        assert!(save_event(&conn, &api, &cal, &change, &the_new_times()).await.is_err());
+        let seen = server.await.unwrap();
+        assert_eq!(
+            seen[3].1,
+            serde_json::json!({"recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=WE"]})
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_organizer_can_split_a_series() {
+        let mut theirs = google_series();
+        theirs["organizer"] = serde_json::json!({"email": "boss@example.com"});
+        let (base, server) = fake_with_bodies(vec![(200, theirs)]).await;
+        let api = Api::new(&base, "tok", "me@example.com").unwrap();
+        let (conn, cal) = a_calendar(Provider::Gmail);
+        let e = save_event(&conn, &api, &cal, &following(rule("FREQ=DAILY", "")), &the_new_times())
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("organizer"), "{e}");
+        assert_eq!(server.await.unwrap().len(), 1, "nothing was changed");
+    }
+
+    #[tokio::test]
+    async fn all_events_on_google_take_the_new_first_day_and_rule() {
+        let (base, server) = fake_with_bodies(vec![(200, google_series()), (200, google_series())]).await;
+        let api = Api::new(&base, "tok", "me@example.com").unwrap();
+        let (conn, cal) = a_calendar(Provider::Gmail);
+        let change = Change {
+            scope: Scope::All,
+            first: Some(First {
+                start: "2026-12-03T10:00:00".into(),
+                end: "2026-12-03T10:30:00".into(),
+            }),
+            ..following(None)
+        };
+        let input = EventInput {
+            repeat: rule("FREQ=WEEKLY;BYDAY=TH", ""),
+            ..the_new_times()
+        };
+        save_event(&conn, &api, &cal, &change, &input).await.unwrap();
+        let seen = server.await.unwrap();
+        assert_eq!(seen[1].1["start"]["dateTime"], "2026-12-03T10:00:00");
+        assert_eq!(
+            seen[1].1["recurrence"],
+            serde_json::json!(["RRULE:FREQ=WEEKLY;BYDAY=TH"])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_google_series_that_stops_repeating_is_written_whole() {
+        let (base, server) = fake_with_bodies(vec![(200, google_series()), (200, google_series())]).await;
+        let api = Api::new(&base, "tok", "me@example.com").unwrap();
+        let (conn, cal) = a_calendar(Provider::Gmail);
+        let change = Change {
+            scope: Scope::All,
+            ..following(None)
+        };
+        let input = EventInput {
+            repeat: rule("", ""),
+            ..the_new_times()
+        };
+        save_event(&conn, &api, &cal, &change, &input).await.unwrap();
+        let seen = server.await.unwrap();
+        assert!(seen[1].0.starts_with("PUT "), "{}", seen[1].0);
+        assert!(seen[1].1.get("recurrence").is_none());
+        assert_eq!(seen[1].1["description"], "Agenda");
+    }
+
+    #[tokio::test]
+    async fn this_and_following_on_microsoft() {
+        let master = serde_json::json!({
+            "id": "s", "subject": "Old", "isOrganizer": true, "isAllDay": false, "isOnlineMeeting": true,
+            "onlineMeetingProvider": "teamsForBusiness", "categories": ["Blue"], "reminderMinutesBeforeStart": 5,
+            "body": {"contentType": "text", "content": "Agenda\r\n________________________________________\r\nJoin: https://teams.microsoft.com/l/meetup-join/old"},
+            "attendees": [{"type": "required", "status": {"response": "accepted"}, "emailAddress": {"address": "anna@example.com", "name": "Anna"}}],
+            "start": {"dateTime": "2026-12-02T08:00:00.0000000", "timeZone": "UTC"},
+            "end": {"dateTime": "2026-12-02T08:30:00.0000000", "timeZone": "UTC"},
+            "recurrence": {"pattern": {"type": "weekly", "interval": 1, "daysOfWeek": ["wednesday"], "firstDayOfWeek": "monday"},
+                           "range": {"type": "noEnd", "startDate": "2026-12-02"}}
+        });
+        let new = serde_json::json!({"id": "n", "start": {"dateTime": "2026-12-16T09:00:00"}});
+        let (base, server) = fake_with_bodies(vec![(200, master.clone()), (200, master), (201, new)]).await;
+        let api = Api::new(&base, "tok", "me@example.com").unwrap();
+        let (conn, cal) = a_calendar(Provider::Microsoft);
+        let change = following(rule("FREQ=WEEKLY;BYDAY=WE;UNTIL=20261215", ""));
+        save_event(&conn, &api, &cal, &change, &the_new_times()).await.unwrap();
+        let seen = server.await.unwrap();
+        assert_eq!(seen[1].0, "PATCH /me/events/s");
+        assert_eq!(
+            seen[1].1["recurrence"]["range"],
+            serde_json::json!({"type": "endDate", "startDate": "2026-12-02", "endDate": "2026-12-15"})
+        );
+        let b = &seen[2].1;
+        assert_eq!(seen[2].0, "POST /me/calendars/cal/events");
+        assert_eq!(
+            (&b["subject"], &b["body"]["content"]),
+            (&"Sync".into(), &"Agenda".into())
+        );
+        assert_eq!(b["recurrence"]["range"]["startDate"], "2026-12-16");
+        assert_eq!(
+            (&b["isOnlineMeeting"], &b["reminderMinutesBeforeStart"]),
+            (&true.into(), &5.into())
+        );
+        assert_eq!(b["attendees"][0]["emailAddress"]["address"], "anna@example.com");
+        assert!(b["attendees"][0].get("status").is_none() && b.get("id").is_none());
     }
 
     #[tokio::test]
