@@ -14,6 +14,7 @@
 
 pub mod google;
 pub mod graph;
+pub mod recent;
 pub mod repeat;
 pub mod time;
 
@@ -249,6 +250,9 @@ pub struct CalendarSettings {
     /// The day ("2026-12-14") each task moved since was first planned for, by event id.
     #[serde(default)]
     pub task_days: BTreeMap<String, String>,
+    /// The column with every task, beside the calendar, is closed.
+    #[serde(default)]
+    pub hide_task_list: bool,
     /// The day and the week show someone else's events in a lane at the right.
     #[serde(default)]
     pub others_lane: bool,

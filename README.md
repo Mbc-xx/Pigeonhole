@@ -199,7 +199,7 @@ variables come from there.
 - **Small tasks.** Choose one calendar in Settings → Calendar → Tasks, and its
   all-day events become tasks to tick, written as in a Jira checklist: `- to do`,
   `+ done`, `~ in progress`, `x skipped`, `-! mandatory`, `- [waiting] own status`,
-  `_italic_` and `**bold**`. Those not done move to the next day, in the calendar
+  `_italic_` and `**bold**`. A column lists them all, whatever the days shown. Those not done move to the next day, in the calendar
   too, until you tick them.
 - **Your own colors.** A calendar's settings (the gear beside it) pick its
   color, only in Pigeonhole: Google and Outlook keep theirs.

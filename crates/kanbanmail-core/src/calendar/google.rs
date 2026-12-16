@@ -411,8 +411,7 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
             if let Some(r) = input.repeat.as_ref().filter(|r| !r.rule.is_empty()) {
                 b["recurrence"] = r.google(input.all_day, &Value::Null);
             }
-            write(Method::PATCH, id, b).await?;
-            Ok(None)
+            write(Method::PATCH, id, b).await.map(Some)
         }
     }
 }

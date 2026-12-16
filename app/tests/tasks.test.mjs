@@ -52,9 +52,10 @@ async function open(list, { chosen = `${CONN}|tasks`, fails = () => false, task_
 
 test("the marks of a Jira checklist are read, in the chosen calendar only", async () => {
   const { app, rows } = await open([["- plain", 0], ["+ finished", 0], ["~ started", 0], ["x left out", 0], ["-! must", 0], ["- [waiting for Ann] form", 0], ["- **bold** and _slanted_ but snake_case_name", 0], ["- elsewhere", 0, "other"], ["-dash without space", 0], ["X Factor tickets", 0]]);
+  app.run(`document.querySelector(".tg-tasks .allday-toggle")`).click();
   assert.deepEqual(rows(), ["- ! must", "- plain", "~ started", "- waiting for Ann form", "- bold and slanted but snake_case_name", "+ finished", "x left out"]);
   assert.equal(app.get(`document.querySelector(".task strong").textContent + "/" + document.querySelector(".task em").textContent`), "bold/slanted");
-  app.run(`document.querySelector(".allday-toggle")`).click();
+  app.run(`document.querySelector(".tg-allday:not(.tg-tasks) .allday-toggle")`).click();
   assert.deepEqual(app.get(`[...document.querySelectorAll(".ev-allday")].map((e) => e.textContent)`).sort(), ["- elsewhere", "-dash without space", "X Factor tickets"]);
 });
 
@@ -185,4 +186,39 @@ test("the choices older versions kept in the window move to the settings once", 
   assert.equal(kept.length, 1);
   assert.deepEqual([kept[0].others_lane, kept[0].hide_weekends], [true, true]);
   assert.equal(app.get(`(local.get("cal-layout") || "") + (local.get("cal-weekends") || "")`), "");
+});
+
+test("the row keeps three tasks a day and says how many more; the column lists every one", async () => {
+  const { app, kept } = await open([["- a", 0], ["- b", 0], ["- c", 0], ["- d", 0], ["+ e", 0], ["- tomorrow", 1], ["- far", 90], ["- late", -60], ["x old", -5], ["+ ancient", -80]]);
+  const rows = () => app.get(`document.querySelectorAll(".tg-tasks .cell.today .task").length`);
+  assert.equal(rows(), 3);
+  assert.equal(app.get(`document.querySelector(".tg-tasks .allday-more").textContent`), "+2 more");
+  app.run(`document.querySelector(".tg-tasks .allday-more")`).click();
+  assert.equal(rows(), 6);
+  app.run(`document.querySelector(".tg-tasks .allday-toggle")`).click();
+  assert.equal(rows(), 3);
+  const list = () => app.get(`[...document.querySelectorAll("#cal-tasks .tl-list > :not(.task-add)")].map((n) => n.matches(".task") ? n.querySelector(".tx").textContent : n.textContent)`);
+  assert.deepEqual(list().slice(0, 8), ["Today5", "late", "a", "b", "c", "d", "Tomorrow1", "tomorrow"]);
+  assert.deepEqual(list().slice(-3), ["Later1", "far", "Done · 2"]);
+  assert.equal(app.get(`document.querySelector("#cal-tasks .tl-head .muted").textContent`), "7");
+  app.run(`document.querySelector("#cal-tasks .tl-done")`).click();
+  assert.deepEqual(list().slice(-2), ["e", "old"], "the last 30 days, newest first");
+  // Closed, and kept closed with the settings; the L key opens it again.
+  app.run(`document.querySelector("#cal-tasks .tl-head button")`).click();
+  assert.equal(app.$("cal-tasks").hidden, true);
+  assert.equal(kept.at(-1).hide_task_list, true);
+  app.run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }))`);
+  assert.equal(app.$("cal-tasks").hidden, false);
+  // The button in the top bar does the same, with how many are to do: the same number as the column.
+  assert.equal(app.$("cal-tasks-count").textContent, "7");
+  app.$("cal-tasks-toggle").click();
+  assert.equal(app.$("cal-tasks").hidden, true);
+  assert.equal(app.$("cal-tasks-toggle").getAttribute("aria-pressed"), "false");
+});
+
+test("without a calendar for tasks, the button opens the setting that chooses it", async () => {
+  const { app } = await open([], { chosen: "" });
+  app.$("cal-tasks-toggle").click();
+  await app.until(() => !app.$("settings").hidden && app.document.activeElement === app.$("cal-set-tasks"), "the setting");
+  assert.equal(app.get(`document.querySelector('.tab-panel[data-panel="calendar"]').hidden`), false);
 });

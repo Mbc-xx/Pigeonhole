@@ -15,6 +15,8 @@ const mailId = (id) => (id || "").replace(/^<|>$/g, "").trim().toLowerCase();
 // Part of the error of a browser sign-in that stopped working (see oauth.rs).
 const SIGN_IN_AGAIN = "Sign in again";
 const SERVER_READS = new Set(["open_board", "load_column", "list_folders", "folder_unseen", "load_all_mail", "search_emails", "server_space", "flush_queue"]);
+// Calls that change an event do the same to the calendar's own light.
+const CALENDAR_WRITES = new Set(["calendar_save_event", "calendar_delete_event", "calendar_respond", "calendar_end_series"]);
 // The backend's answer to something it gave up because the account changed.
 const LEFT_ACCOUNT = "left this account";
 let serverBusy = 0;
@@ -25,6 +27,7 @@ function invoke(cmd, args) {
     if (String(e).includes(SIGN_IN_AGAIN)) askToSignInAgain(String(e));
     throw e;
   });
+  if (CALENDAR_WRITES.has(cmd)) window.calendarWriting?.(call);
   if (!SERVER_READS.has(cmd)) return call;
   serverBusy++;
   setSyncStatus();
