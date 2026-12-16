@@ -238,6 +238,13 @@ pub(crate) fn body(input: &EventInput, cal: &CalendarInfo, with_times: bool) -> 
     b
 }
 
+/// A small task takes no time, only its owner reads it and nothing rings.
+fn as_task(b: &mut Value) {
+    b["showAs"] = json!("free");
+    b["sensitivity"] = json!("private");
+    b["isReminderOn"] = json!(false);
+}
+
 /// The rule in Microsoft's form, or why it cannot be written.
 fn recurrence(r: &Repeat, start: &str) -> Result<Value> {
     if r.rule.is_empty() {
@@ -334,6 +341,9 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
         let mut b = body(input, cal, true);
         if let Some(r) = repeat(&input.start)?.filter(|r| !r.is_null()) {
             b["recurrence"] = r;
+        }
+        if input.task {
+            as_task(&mut b);
         }
         return create(b).await.context("the event could not be created").map(Some);
     };
@@ -492,6 +502,14 @@ mod tests {
             end: "2026-12-11".into(),
             ..input
         };
-        assert_eq!(body(&all_day, &cal, true)["end"]["dateTime"], "2026-12-11T00:00:00");
+        let mut b = body(&all_day, &cal, true);
+        assert_eq!(b["end"]["dateTime"], "2026-12-11T00:00:00");
+        assert!(b.get("showAs").is_none());
+        as_task(&mut b);
+        assert_eq!(
+            (b["showAs"].as_str(), b["isReminderOn"].as_bool()),
+            (Some("free"), Some(false))
+        );
+        assert_eq!(b["sensitivity"], "private");
     }
 }

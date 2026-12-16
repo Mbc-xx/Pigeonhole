@@ -17,7 +17,7 @@ function nextWorkday() {
   return d;
 }
 
-function fakeCalendar(day, extra = []) {
+function fakeCalendar(day, extra = [], choices = {}) {
   const at = (h) => Math.floor(+day / 1000) + h * 3600;
   const ev = (id, title, from, to) => ({ conn: CONN, calendar: SHARED, id, title, location: "", notes: "", start: at(from), end: at(to), all_day: false, start_date: "", end_date: "", status: "confirmed", free: false, meet_url: "", meet_kind: "", attendees: [], organizer: "office@studio.example", organizer_name: "", i_organize: false, my_response: "", series: null, ical_uid: id + "@x", web_link: "" });
   const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -37,6 +37,7 @@ function fakeCalendar(day, extra = []) {
     reminder_minutes: 10,
     count_maybe: true,
     slot_minutes: 60,
+    ...choices,
   };
   const snap = () => ({ calendars: [{ conn: CONN, id: SHARED, name: "Studio", color: "#d4558a", read_only: false, primary: false, meet: "meet", meet_provider: "hangoutsMeet" }], events, errors: [], synced: 1 });
   return {
@@ -224,8 +225,7 @@ test("yours hang from the left, someone else's from the right, and what starts l
 });
 
 test("with the lane chosen, in the week someone else's events beside yours keep a lane at the right with their titles", async () => {
-  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75], ["r", "[R] Room booking", 12, 12.5], ["p", "[P] Parking slot", 12.6, 13]]) });
-  app.run(`local.set("cal-layout", "lane")`);
+  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75], ["r", "[R] Room booking", 12, 12.5], ["p", "[P] Parking slot", 12.6, 13]], { others_lane: true }) });
   const at = await openWeekOf(app, "Call the printer");
   app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
   await wait(20);
@@ -248,8 +248,7 @@ test("with the lane chosen, in the week someone else's events beside yours keep 
 
 test("with the lane chosen, in the day someone else's events beside yours keep their titles in a lane at the right", async () => {
   const day = nextWorkday();
-  const app = await openApp({ handlers: fakeCalendar(day, [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12, 12.75]]) });
-  app.run(`local.set("cal-layout", "lane")`);
+  const app = await openApp({ handlers: fakeCalendar(day, [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12, 12.75]], { others_lane: true }) });
   await openWeekOf(app, "Call the printer");
   app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
   await wait(20);
@@ -262,7 +261,8 @@ test("with the lane chosen, in the day someone else's events beside yours keep t
 });
 
 test("the View menu chooses how events that meet lie, in the day and the week", async () => {
-  const app = await openApp({ handlers: fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75]]) });
+  const saved = [];
+  const app = await openApp({ handlers: { ...fakeCalendar(nextWorkday(), [["l", "[L] Release check", 12, 12.5], ["m", "[M] Call the printer", 12.25, 12.75]]), save_calendar_settings: (a) => (saved.push(structuredClone(a.settings)), null) } });
   await openWeekOf(app, "Call the printer");
   app.run(`[...document.querySelectorAll(".cal-rule .link-btn")][0].click()`);
   await wait(20);
@@ -271,7 +271,7 @@ test("the View menu chooses how events that meet lie, in the day and the week", 
   assert.deepEqual([...items()], ["Events over each other:true", "Others' events in a lane:false"]);
   app.run(`[...document.querySelectorAll(".view-menu button")].find((b) => /in a lane/.test(b.textContent)).click()`);
   await wait(20);
-  assert.equal(app.get(`local.get("cal-layout")`), "lane");
+  assert.equal(saved.at(-1).others_lane, true, "kept with the settings, so in the backup");
   assert.ok(app.get(`!!document.querySelector("#cal-main .ev.lane, #cal-main .ev.fold")`), "theirs in the lane");
   app.$("cal-view-menu").click();
   app.run(`[...document.querySelectorAll(".view-menu button")].find((b) => /over each other/.test(b.textContent)).click()`);
@@ -584,7 +584,8 @@ test("with an email open, the top bar's search first puts the email aside", asyn
 
 test("one View menu: the views with their keys, the weekend, how events that meet lie", async () => {
   const day = nextWorkday();
-  const app = await openApp({ handlers: fakeCalendar(day) });
+  const saved = [];
+  const app = await openApp({ handlers: { ...fakeCalendar(day), save_calendar_settings: (a) => (saved.push(structuredClone(a.settings)), null) } });
   await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
   app.run(`local.set("cal-view", "week")`);
   app.$("nav-calendar").click();
@@ -601,5 +602,5 @@ test("one View menu: the views with their keys, the weekend, how events that mee
   app.$("cal-view-menu").click();
   app.run(`[...document.querySelectorAll(".view-menu button")].find((b) => b.textContent.startsWith("Show weekends")).click()`);
   await wait(20);
-  assert.equal(app.get(`local.get("cal-weekends")`), "0", "weekends hidden");
+  assert.equal(saved.at(-1).hide_weekends, true, "weekends hidden");
 });

@@ -196,6 +196,11 @@ variables come from there.
 - **Which events are mine.** On a shared calendar, a letter in the title
   ("[M] Offer review") marks the events that involve you; the others can be
   faded or hidden, and never count as busy.
+- **Small tasks.** Choose one calendar in Settings → Calendar → Tasks, and its
+  all-day events become tasks to tick, written as in a Jira checklist: `- to do`,
+  `+ done`, `~ in progress`, `x skipped`, `-! mandatory`, `- [waiting] own status`,
+  `_italic_` and `**bold**`. Those not done move to the next day, in the calendar
+  too, until you tick them.
 - **Your own colors.** A calendar's settings (the gear beside it) pick its
   color, only in Pigeonhole: Google and Outlook keep theirs.
 - **Free times while you write.** The Free times button opens, beside the

@@ -369,7 +369,7 @@ mod tests {
         std::fs::write(root.join("tasks.json"), "[{\"a\":1},{\"b\":2}]").unwrap();
         std::fs::write(
             root.join("calendar.toml"),
-            "[[connections]]\nprovider = \"gmail\"\nemail = \"jane@example.com\"\n",
+            "tasks_calendar = \"calendar:google:jane@example.com|tasks\"\n[[connections]]\nprovider = \"gmail\"\nemail = \"jane@example.com\"\n[task_days]\nev1 = \"2026-12-14\"\n",
         )
         .unwrap();
         std::fs::write(root.join("cache.sqlite"), "not mine to back up").unwrap();
@@ -409,6 +409,13 @@ mod tests {
         let fresh = tmp("fresh");
         restore(&fresh, &back).unwrap();
         assert_eq!(collect(&fresh).unwrap(), c.files);
+        let text = std::fs::read_to_string(fresh.join("calendar.toml")).unwrap();
+        let cal: crate::calendar::CalendarSettings = toml::from_str(&text).unwrap();
+        assert!(cal.has_tasks("calendar:google:jane@example.com", "tasks"));
+        assert_eq!(
+            cal.task_days["ev1"], "2026-12-14",
+            "since when a task waits comes back too"
+        );
     }
 
     #[test]
