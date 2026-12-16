@@ -154,7 +154,7 @@ function polyfill(window) {
 }
 
 /// Opens the app on `data` and waits for the board. Returns helpers to drive it.
-export async function openApp({ data = {}, settings = {}, handlers = {} } = {}) {
+export async function openApp({ data = {}, settings = {}, handlers = {}, local = {} } = {}) {
   const calls = [];
   const errors = [];
   const { tauri, listeners } = backend(data, { ...SETTINGS, ...settings }, handlers, calls);
@@ -172,6 +172,8 @@ export async function openApp({ data = {}, settings = {}, handlers = {} } = {}) 
     beforeParse(window) {
       polyfill(window);
       window.__TAURI__ = tauri;
+      // What the window kept from an earlier run.
+      for (const [k, v] of Object.entries(local)) window.localStorage.setItem(k, v);
     },
   });
   const { window } = dom;

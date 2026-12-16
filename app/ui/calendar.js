@@ -74,7 +74,7 @@
   /// a shared calendar are notes (holidays, trips) whose organizer is just whoever typed them.
   const guestOf = (e) => !e.all_day && ((e.attendees || []).some((a) => a.me) || e.i_organize);
   function involvement(e, rule = pref(calOf(e)).rule) {
-    if (!rule) return "mine";
+    if (!rule || isTask(e)) return "mine";
     const test = (src) => {
       try {
         return !!src && new RegExp(src).test(e.title || "");
@@ -89,22 +89,120 @@
   }
   /// Events that stop me being free.
   const busyFor = (e, withMaybe = C.settings?.count_maybe ?? true) => {
-    if (e.free || e.my_response === "declined") return false;
+    if (e.free || e.my_response === "declined" || isTask(e)) return false;
     const i = involvement(e);
     return i === "mine" || (withMaybe && i === "maybe");
   };
   const visible = (list = C.events) =>
     list.filter((e) => {
       const c = calOf(e);
+      if (c && isTask(e)) return true; // a task never hides
       if (!c || pref(c).hidden) return false;
       return !(involvement(e) === "others" && (pref(c).rule?.others || "hide") === "hide");
     });
-  const onDay = (list, day) => list.filter((e) => (e.all_day ? e.s <= day && e.e > day : sameDay(e.s, day)));
+  // ---------- small tasks: all-day events of one chosen calendar, written as in Jira's checklist ----------
+  // "- " to do, "+ " done, "~ " in progress, "x " skipped, "!" after the mark for a
+  // mandatory one, "- [waiting] " a status of one's own, _italic_ and **bold** in the text.
+  const TASK = /^([-+~x])(!?)\s+(?:\[([^\]]*)\]\s*)?(.*)$/s;
+  const STATE = { "-": "To do", "~": "In progress", "+": "Done", x: "Skipped" };
+  const taskCal = () => C.calendars.find((c) => keyOf(c) === C.settings?.tasks_calendar && !c.read_only);
+  // Never one with guests: moving it would write to them every day.
+  const isTask = (e) => !!e.all_day && !e.series && !e.attendees?.length && !!C.settings?.tasks_calendar && `${e.conn}|${e.calendar}` === C.settings.tasks_calendar && TASK.test(e.title || "");
+  const taskOf = (e) => {
+    const [, mark, must, status, text] = TASK.exec(e.title);
+    return { mark, must: !!must, status: (status || "").trim(), text };
+  };
+  const taskTitle = (t) => `${t.mark}${t.must ? "!" : ""} ${t.status ? `[${t.status}] ` : ""}${t.text}`;
+  const taskDone = (e) => "+x".includes(taskOf(e).mark);
+  const taskText = (e) => taskOf(e).text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/(^|[^\w])_(.+?)_(?!\w)/g, "$1$2");
+  /// The text with its **bold** and _italic_ parts.
+  function taskRich(text, box) {
+    const re = /\*\*(.+?)\*\*|(?<!\w)_(.+?)_(?!\w)/g;
+    let at = 0;
+    for (const m of text.matchAll(re)) {
+      box.append(text.slice(at, m.index));
+      box.append(taskRich(m[1] || m[2], el(m[1] ? "strong" : "em")));
+      at = m.index + m[0].length;
+    }
+    box.append(text.slice(at));
+    return box;
+  }
+  /// What a task says, with its "mandatory" sign and its own status before it.
+  function taskWords(e) {
+    const t = taskOf(e);
+    const x = el("span", "tx");
+    if (t.must) {
+      const m = el("span", "must", "!");
+      m.title = "Mandatory";
+      m.setAttribute("aria-label", "Mandatory:");
+      x.append(m, " ");
+    }
+    if (t.status && !taskDone(e)) x.append(el("span", "st", t.status), " ");
+    return taskRich(t.text, x);
+  }
+  /// The day a task is shown on: one not done is already on today, before its event is moved.
+  const taskDay = (e) => (!taskDone(e) && e.s < today() ? today() : e.s);
+  /// The day a moved task was first planned for, by event: kept with the calendar's
+  /// settings, so that the backup holds it. Without one, its (last) day.
+  const setPlanned = (id, day) => {
+    const all = (C.settings.task_days ||= {});
+    if (day) all[id] = day;
+    else delete all[id];
+  };
+  const firstDay = (e) => (C.settings.task_days?.[e.id] ? fromKey(C.settings.task_days[e.id]) : addDays(e.e, -1));
+  const taskSince = (e) => {
+    const first = firstDay(e);
+    if (taskDone(e) || first >= today() || e.s > today()) return "";
+    const n = Math.round((today() - first) / DAY);
+    return n === 1 ? "waiting 1 day" : `waiting ${n} days`;
+  };
+  /// Tasks left behind move to today in the calendar itself, so that the phone shows
+  /// them too. Only after reading the calendar: one ticked elsewhere stays where it is.
+  async function moveLateTasks() {
+    const cal = taskCal();
+    if (!cal || C.errors.some((x) => !x.conn || (x.conn === cal.conn && (!x.calendar || x.calendar === cal.id)))) return;
+    if (!$("cal-peek").hidden || dialogOpen() || document.querySelector(".task-new")) return; // at the next reading
+    const late = C.events.filter((e) => isTask(e) && !taskDone(e) && e.e <= today());
+    let moved = 0;
+    for (const e of late) {
+      if (taskSaves) break; // changed by hand meanwhile: at the next reading
+      const t = { s: today(), e: addDays(today(), 1), all_day: true };
+      const first = dayKey(firstDay(e));
+      try {
+        await saveChange(e, t, "one", inputOf(e, t));
+        setPlanned(e.id, first);
+        moved++;
+      } catch (_) {
+        // It still shows on today; the next reading tries again.
+      }
+    }
+    if (!moved) return;
+    // Forget the tasks that are gone.
+    for (const id of Object.keys(C.settings.task_days)) if (!C.events.some((e) => e.id === id)) setPlanned(id, null);
+    await saveSettings();
+    await loadCached().catch(() => {});
+    if (isOpen()) renderMain();
+  }
+  /// Mandatory first, then those waiting longest, done last.
+  const taskOrder = (a, b) => taskDone(a) - taskDone(b) || taskOf(b).must - taskOf(a).must || firstDay(a) - firstDay(b);
+  /// A day's list: tasks, so that "N more" never hides one, all-day events, then by the hour.
+  const dayOrder = (a, b) => isTask(b) - isTask(a) || (isTask(a) ? taskOrder(a, b) : b.all_day - a.all_day || a.s - b.s);
+  const onDay = (list, day) => list.filter((e) => (isTask(e) ? sameDay(taskDay(e), day) : e.all_day ? e.s <= day && e.e > day : sameDay(e.s, day)));
   const isTentative = (e) => e.status === "tentative" || e.my_response === "tentative";
 
   // ---------- loading and reading the services ----------
   async function loadSettings() {
     [C.settings, C.providers] = await Promise.all([invoke("calendar_settings"), invoke("calendar_providers").catch(() => [])]);
+    // Up to 3.6.5 these two were kept by the window alone, out of the backup.
+    const lane = local.get("cal-layout") === "lane";
+    const noWeekends = local.get("cal-weekends") === "0";
+    if (lane || noWeekends) {
+      if (lane) C.settings.others_lane = true;
+      if (noWeekends) C.settings.hide_weekends = true;
+      await saveSettings();
+      local.set("cal-layout", "");
+      local.set("cal-weekends", "");
+    }
     $("nav-calendar").hidden = !C.providers.length && !connected();
     $("quick-reply-avail").hidden = !connected();
   }
@@ -153,11 +251,12 @@
     if (isOpen()) {
       renderCalList();
       // Not under the hands of who is looking at an event or dragging one.
-      if ($("cal-peek").hidden && !dialogOpen() && !document.querySelector("#cal-main .dragging, #cal-main .draft")) renderMain();
+      if ($("cal-peek").hidden && !dialogOpen() && !document.querySelector("#cal-main .dragging, #cal-main .draft, #cal-main .task-new")) renderMain();
       else C.stale = true;
     }
     paintSyncState();
     checkReminders();
+    await inTurn(moveLateTasks);
   }
 
   function paintSyncState() {
@@ -223,9 +322,9 @@
   const isOpen = () => $("board-screen").classList.contains("calendar-mode");
   /// Days off (by the working days in Settings) can be left out of the views.
   const isWorkday = (d) => (C.settings?.work_days || [1, 2, 3, 4, 5]).includes(isoDay(d));
-  const showWeekends = () => local.get("cal-weekends") !== "0";
+  const showWeekends = () => !C.settings?.hide_weekends;
   /// Events that meet: cards over each other (the default), or someone else's in a lane at the right.
-  const othersInLane = () => local.get("cal-layout") === "lane";
+  const othersInLane = () => !!C.settings?.others_lane;
   const shownDays = (dates) => (showWeekends() || dates.length === 1 ? dates : dates.filter(isWorkday));
 
   /// The top bar's switch says which section is shown; the mail's own sidebar entry
@@ -481,7 +580,7 @@
       m.append(el("div", "menu-sep"), we);
       const timed = ui.view === "day" || ui.view === "week";
       const lay = (text, lane) => {
-        const item = line(text, "", othersInLane() === lane, "menuitemradio", () => (local.set("cal-layout", lane ? "lane" : ""), render()));
+        const item = line(text, "", othersInLane() === lane, "menuitemradio", () => ((C.settings.others_lane = lane), saveSettings(), render()));
         item.disabled = !timed;
         return item;
       };
@@ -846,6 +945,217 @@
     return base + (isTentative(e) ? " tentative" : "") + (e.my_response === "declined" ? " declined" : "") + (inv !== "mine" ? " " + inv : "");
   }
 
+  const taskWas = new Map(); // the day and title a task had before it was ticked, to untick it
+  /// Draws the calendar again without taking the keyboard away from the box of `e`.
+  function renderKeeping(e) {
+    const on = document.activeElement?.classList.contains("task-box") && document.activeElement.dataset.id === e.id;
+    renderMain();
+    if (on) [...document.querySelectorAll("#cal-main .task-box")].find((b) => b.dataset.id === e.id)?.focus();
+  }
+  /// One write at a time: two quick clicks on a box arrive in their order.
+  let taskWrites = Promise.resolve();
+  const inTurn = (run) => (taskWrites = taskWrites.then(run, run));
+  let taskSaves = 0;
+  function saveTask(e, title, day) {
+    const t = { s: day, e: +day === +e.s ? e.e : addDays(day, 1), all_day: true };
+    Object.assign(e, { title, s: t.s, e: t.e });
+    const input = { ...inputOf(e, t), title };
+    renderKeeping(e);
+    taskSaves++;
+    return inTurn(async () => {
+      let problem = null;
+      await saveChange(e, t, "one", input).catch((err) => (problem = err));
+      // The screen already shows the last click: it is read again after the last write.
+      if (--taskSaves && !problem) return;
+      await loadCached().catch(() => {});
+      if (problem) toast(saveProblem(problem, calOf(e), `save the task “${taskText({ title })}”`));
+      renderKeeping(e);
+    });
+  }
+  function setTask(e, mark) {
+    const t = taskOf(e);
+    const closing = "+x".includes(mark);
+    const was = taskWas.get(e.id);
+    if (closing && !taskDone(e)) taskWas.set(e.id, { day: e.s, title: e.title });
+    const day = closing ? taskDay(e) : taskDone(e) && was ? was.day : e.s;
+    return saveTask(e, taskTitle({ ...t, mark, status: "" }), day);
+  }
+  /// Put off by hand: that is its day now, it has not been waiting.
+  function putOff(e, day) {
+    if (C.settings.task_days?.[e.id]) {
+      setPlanned(e.id, null);
+      saveSettings();
+    }
+    return saveTask(e, e.title, day);
+  }
+  /// The box: done, or back to what it was.
+  function tickTask(e) {
+    if (!taskDone(e)) return setTask(e, "+");
+    const was = taskWas.get(e.id);
+    return was ? saveTask(e, was.title, was.day) : setTask(e, "-");
+  }
+  function taskBox(e) {
+    const b = el("button", "task-box");
+    b.type = "button";
+    b.setAttribute("role", "checkbox");
+    const { mark, status } = taskOf(e);
+    b.dataset.mark = mark;
+    b.dataset.id = e.id;
+    b.setAttribute("aria-checked", mark === "+" ? "true" : mark === "~" ? "mixed" : "false");
+    b.setAttribute("aria-label", `${taskText(e)}, ${status && !taskDone(e) ? status : STATE[mark]}`);
+    b.title = `${STATE[mark]} · click: ${taskDone(e) ? "not done yet" : "done"}`;
+    b.disabled = !!calOf(e)?.read_only;
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      tickTask(e);
+    };
+    return b;
+  }
+  function taskRow(e) {
+    const r = tag(el("div", "task" + (taskDone(e) ? " done" : "")), e);
+    r.style.setProperty("--cal", colorOf(calOf(e)));
+    const t = el("button", "task-t");
+    t.type = "button";
+    t.append(taskWords(e));
+    const since = taskSince(e);
+    if (since) t.append(el("span", "since", since));
+    t.title = taskText(e);
+    t.onclick = () => openPeek(e, t);
+    r.append(taskBox(e), t);
+    return r;
+  }
+  /// A task's title from what was typed: to do, unless it starts with another mark.
+  /// "x " can also be the first word of a new one: only an edit skips a task.
+  const asTask = (text, editing) => (TASK.test(text) && (editing || text[0] !== "x") ? text : "- " + text);
+  function addTaskField(day) {
+    const key = dayKey(day);
+    const b = el("button", "task-add", "Add a task");
+    b.type = "button";
+    b.prepend(icon("plus"));
+    b.dataset.day = key;
+    b.setAttribute("aria-label", "Add a task on " + fmt(day, { weekday: "long", day: "numeric", month: "long" }));
+    b.onclick = () => {
+      const i = el("input", "task-new");
+      i.placeholder = "What to do";
+      i.setAttribute("aria-label", b.getAttribute("aria-label"));
+      let over = false;
+      const leave = () => {
+        i.replaceWith(b);
+        if (!C.stale) return;
+        C.stale = false;
+        renderMain();
+      };
+      const save = async (again) => {
+        if (over) return;
+        over = true;
+        const text = i.value.trim();
+        if (!text) return leave();
+        const c = taskCal();
+        const t = { s: day, e: addDays(day, 1), all_day: true };
+        const e = { conn: c.conn, calendar: c.id, title: asTask(text), all_day: true };
+        i.readOnly = true; // being saved
+        try {
+          await inTurn(() => invoke("calendar_save_event", { conn: c.conn, calendar: c.id, change: { id: null, series: null, scope: "one" }, input: { ...inputOf(e, t), meet: "none", task: true } }));
+          await loadCached();
+          renderMain();
+          if (again) document.querySelector(`.task-add[data-day="${key}"]`)?.click();
+        } catch (err) {
+          over = false;
+          i.readOnly = false;
+          toast(saveProblem(err, c, `save the task “${text}”`));
+        }
+      };
+      i.onkeydown = (ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") save(true);
+        if (ev.key === "Escape") (over = true), leave();
+      };
+      i.onblur = () => save(false);
+      b.replaceWith(i);
+      i.focus();
+    };
+    return b;
+  }
+  /// A task's details: done, or put off to another day.
+  function taskPeek(e, anchor, p) {
+    const x = el("button", "icon-btn");
+    x.title = "Close (Esc)";
+    x.append(icon("close"));
+    x.onclick = closePeek;
+    const top = el("div", "pk-top");
+    const h = el("h3");
+    h.append(taskRich(taskOf(e).text, el("span")));
+    top.append(el("span", "sq"), h, x);
+    const l = el("div", "pk-line");
+    l.append(icon("calendar"));
+    const since = taskSince(e);
+    const w = el("div", null, fmt(taskDay(e), { weekday: "long", day: "numeric", month: "long" }));
+    w.append(el("div", "muted", since ? `Planned for ${fmt(firstDay(e), { weekday: "long", day: "numeric", month: "long" })}, not done yet` : calOf(e)?.name || ""));
+    l.append(w);
+    const now = taskOf(e);
+    const states = el("div", "pk-rsvp task-states");
+    if (now.status && !taskDone(e)) {
+      const own = el("div", "task-own");
+      own.append(el("span", "st", now.status));
+      states.append(own);
+    }
+    for (const [mark, name] of Object.entries(STATE)) {
+      const on = now.mark === mark && !(now.status && !taskDone(e));
+      const b = el("button", on ? "chosen" : "", name);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(on));
+      b.onclick = () => (closePeek(), on || setTask(e, mark));
+      states.append(b);
+    }
+    const button = (box, name, run, cls = null) => {
+      const b = el("button", cls, name);
+      b.type = "button";
+      b.onclick = run;
+      box.append(b);
+    };
+    const then = (run) => () => (closePeek(), run());
+    const move = el("div", "pk-rsvp");
+    if (!taskDone(e)) {
+      move.append(el("span", "muted", "Move to"));
+      button(move, "Tomorrow", then(() => putOff(e, addDays(today(), 1))));
+      button(move, "Next Monday", then(() => putOff(e, addDays(mondayOf(today()), 7))));
+    }
+    // The text as written, marks included, as in Jira.
+    const edit = () => {
+      const i = el("input", "task-new");
+      i.value = e.title;
+      i.setAttribute("aria-label", "Task");
+      let over = false;
+      const save = () => {
+        const text = i.value.trim();
+        if (over || !text) return;
+        over = true;
+        if (text !== e.title) saveTask(e, asTask(text, true), e.s);
+      };
+      i.onkeydown = (ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Escape") over = true;
+        if (ev.key === "Enter") save();
+        if (ev.key === "Escape" || (ev.key === "Enter" && over)) closePeek();
+      };
+      // Left by a click elsewhere: what was typed is kept, as when adding one.
+      i.onblur = save;
+      const help = el("div", "task-marks");
+      for (const [m, name] of [["-", "to do"], ["~", "in progress"], ["+", "done"], ["x", "skipped"], ["-!", "mandatory"], ["- [text]", "own status"], ["**text**", "bold"], ["_text_", "italic"]]) help.append(el("code", null, m), el("span", null, name));
+      h.replaceChildren(i);
+      states.replaceWith(help);
+      move.remove();
+      acts.remove();
+      i.focus();
+    };
+    const acts = el("div", "pk-actions");
+    button(acts, "Edit", edit);
+    button(acts, now.must ? "Not mandatory" : "Mandatory", then(() => saveTask(e, taskTitle({ ...now, must: !now.must }), e.s)));
+    acts.append(el("div", "spacer"));
+    button(acts, "Delete", then(() => deleteEvent(e)), "danger-link");
+    p.append(top, l, states, ...(taskDone(e) ? [] : [move]), acts);
+  }
+
   let gridScroll = null;
   function renderGrid(main, hour = HOUR) {
     const [from] = rangeOf();
@@ -878,7 +1188,7 @@
     }
     // All-day events: a crowded row folds to two per day, with a triangle to open it.
     const allday = el("div", "tg-allday");
-    const perDay = dates.map((d) => onDay(list, d).filter((e) => e.all_day));
+    const perDay = dates.map((d) => onDay(list, d).filter((e) => e.all_day && !isTask(e)));
     const crowded = perDay.some((x) => x.length > ALLDAY_FOLDED);
     const open = crowded && local.get("cal-allday-open") === "1";
     const lbl = el("div", "lbl", "all day");
@@ -916,6 +1226,17 @@
       }
       allday.append(cell);
     });
+
+    // Tasks have their own row, never folded: the one thing it must not do is hide one.
+    const tasks = el("div", "tg-allday tg-tasks");
+    tasks.append(el("div", "lbl", "tasks"));
+    for (const d of dates) {
+      const cell = el("div", "cell" + (sameDay(d, now) ? " today" : ""));
+      cell.append(...onDay(list, d).filter(isTask).sort(taskOrder).map(taskRow));
+      // Today's field stays on top, in reach however long the list.
+      if (d >= today()) sameDay(d, now) ? cell.prepend(addTaskField(d)) : cell.append(addTaskField(d));
+      tasks.append(cell);
+    }
 
     const scroll = el("div", "tg-scroll");
     const body = el("div", "tg-body");
@@ -987,7 +1308,7 @@
       body.append(col);
     });
     scroll.append(body);
-    main.append(heads, allday, scroll);
+    main.append(heads, allday, ...(taskCal() ? [tasks] : []), scroll);
     // A tall window: the full hours grow so the day fills it.
     const spare = scroll.clientHeight - sc.tops[24];
     const fullHours = sc.full.filter(Boolean).length;
@@ -1184,13 +1505,14 @@
       if (month === null && d.getDate() === 1) cell.append(el("span", "mg-month", fmt(d, { month: "short" })));
       if (sameDay(d, today())) cell.classList.add("today");
       cell.append(el("span", "n", String(d.getDate())));
-      const items = onDay(list, d).sort((a, b) => b.all_day - a.all_day || a.s - b.s);
+      const items = onDay(list, d).sort(dayOrder);
       for (const e of items) {
         const p = tag(el("div", evClass(e, "mg-pill")), e);
         p.style.setProperty("--cal", colorOf(calOf(e)));
-        p.append(el("span", "dot"));
+        p.append(isTask(e) ? taskBox(e) : el("span", "dot"));
+        if (isTask(e)) p.classList.add("task", ...(taskDone(e) ? ["done"] : []));
         if (!e.all_day) p.append(el("span", "h", hm(e.s)));
-        p.append(el("span", null, e.title));
+        p.append(isTask(e) ? taskWords(e) : el("span", "tx", e.title));
         p.onclick = (ev) => {
           ev.stopPropagation();
           openPeek(e, p);
@@ -1235,7 +1557,7 @@
     const [a] = rangeOf();
     for (let i = 0; i < 21; i++) {
       const d = addDays(a, i);
-      const items = onDay(list, d).sort((x, y) => y.all_day - x.all_day || x.s - y.s);
+      const items = onDay(list, d).sort(dayOrder);
       if (!items.length) continue;
       const row = el("div", "ag-day");
       const isToday = sameDay(d, today());
@@ -1246,9 +1568,10 @@
         const r = tag(el("div", evClass(e, "ag-ev")), e);
         r.style.setProperty("--cal", colorOf(calOf(e)));
         const info = el("div");
-        info.append(el("div", null, e.title));
+        info.append(isTask(e) ? taskWords(e) : el("div", "tx", e.title));
+        if (isTask(e)) r.classList.add("task", ...(taskDone(e) ? ["done"] : []));
         if (e.location) info.append(el("div", "where", e.location));
-        r.append(el("span", "h", e.all_day ? "All day" : `${hm(e.s)} – ${hm(e.e)}`), el("span", "dot"), info);
+        r.append(el("span", "h", isTask(e) ? taskSince(e) || "Task" : e.all_day ? "All day" : `${hm(e.s)} – ${hm(e.e)}`), isTask(e) ? taskBox(e) : el("span", "dot"), info);
         if (e.meet_url) {
           const j = el("button", "join", "Join");
           j.onclick = (ev) => {
@@ -1549,6 +1872,10 @@
     const p = $("cal-peek");
     p.style.setProperty("--cal", colorOf(c));
     p.replaceChildren();
+    if (isTask(e)) {
+      taskPeek(e, anchor, p);
+      return placePeek(p, anchor);
+    }
     const top = el("div", "pk-top");
     const x = el("button", "icon-btn");
     x.title = "Close (Esc)";
@@ -1689,6 +2016,9 @@
       acts.append(del);
     }
     p.append(acts);
+    placePeek(p, anchor);
+  }
+  function placePeek(p, anchor) {
     p.hidden = false;
     const r = anchor.getBoundingClientRect();
     const w = 340;
@@ -1722,7 +2052,7 @@
   }
   document.addEventListener("pointerdown", (ev) => {
     const p = $("cal-peek");
-    if (!p.hidden && !p.contains(ev.target) && !ev.target.closest(".ev, .ev-allday, .mg-pill, .ag-ev")) closePeek();
+    if (!p.hidden && !p.contains(ev.target) && !ev.target.closest(".ev, .ev-allday, .task, .mg-pill, .ag-ev")) closePeek();
   });
 
   async function respond(e, response, button) {
@@ -1753,7 +2083,7 @@
           seriesKnown.clear();
           await loadCached();
           renderMain();
-          toast(`Deleted “${e.title}”${!e.series || scope === "one" ? "" : all ? " and the rest of the series" : " and the following events"}`, "info");
+          toast(`Deleted “${isTask(e) ? taskText(e) : e.title}”${!e.series || scope === "one" ? "" : all ? " and the rest of the series" : " and the following events"}`, "info");
         } catch (err) {
           toast(saveProblem(err, calOf(e), "delete the event"));
         }
@@ -2399,7 +2729,8 @@
 
   // ---------- toolbar and keys ----------
   function toggleWeekends() {
-    local.set("cal-weekends", showWeekends() ? "0" : "");
+    C.settings.hide_weekends = showWeekends();
+    saveSettings();
     render();
   }
   function setView(v) {
@@ -2572,7 +2903,7 @@
     const head = el("div", "ad-head");
     head.append(el("span", "ad-name" + (sameDay(d, now) ? " today" : ""), (sameDay(d, now) ? "Today · " : "") + fmt(d, { weekday: "short", day: "numeric", month: "short" })));
     const timed = list.filter((e) => !e.all_day && e.s < addDays(d, 1) && e.e > d);
-    const allDay = onDay(list, d).filter((e) => e.all_day);
+    const allDay = onDay(list, d).filter((e) => e.all_day && !isTask(e));
     const holiday = allDay.find((e) => isHolidayCal(calOf(e)));
     if (!isWorkday(d)) {
       const fold = el("button", "icon-btn ad-refold");
@@ -3045,7 +3376,7 @@
     box.append(head);
     if (C.errors.length) box.append(el("div", "muted small", "Your calendar could not be updated: this may be out of date."));
 
-    const allDay = others.filter((e) => e.all_day);
+    const allDay = others.filter((e) => e.all_day && !isTask(e));
     if (allDay.length) {
       const row = el("div", "inv-allday");
       for (const e of allDay) {
@@ -3210,6 +3541,10 @@
     $("cal-set-to").value = C.settings.work_to;
     $("cal-set-remind").value = String(C.settings.reminder_minutes);
     $("cal-set-maybe").checked = C.settings.count_maybe;
+    if (!C.calendars.length) await loadCached().catch(() => {});
+    const pick = $("cal-set-tasks");
+    pick.replaceChildren(new Option("Off", ""), ...writable().map((c) => new Option(`${c.name} · ${addressOf(c.conn)}`, keyOf(c))));
+    pick.value = taskCal() ? C.settings.tasks_calendar : "";
     const days = $("cal-set-days");
     days.replaceChildren();
     const monday = mondayOf(today());
@@ -3236,6 +3571,13 @@
   $("cal-set-remind").addEventListener("change", () => {
     C.settings.reminder_minutes = +$("cal-set-remind").value;
     saveSettings();
+  });
+  $("cal-set-tasks").addEventListener("change", async () => {
+    C.settings.tasks_calendar = $("cal-set-tasks").value;
+    await saveSettings();
+    // Its older events are read too: a task can have been left behind long ago.
+    sync();
+    if (isOpen()) render();
   });
   $("cal-set-maybe").addEventListener("change", () => {
     C.settings.count_maybe = $("cal-set-maybe").checked;

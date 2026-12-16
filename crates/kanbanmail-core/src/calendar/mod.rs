@@ -149,6 +149,9 @@ pub struct EventInput {
     /// Whether the event already has a meeting of the service (none is created again).
     #[serde(default)]
     pub has_meet: bool,
+    /// A new small task: it takes no time, only its owner reads it and nothing rings.
+    #[serde(default)]
+    pub task: bool,
 }
 
 /// Which events a change of a repeating event touches.
@@ -240,6 +243,18 @@ pub struct CalendarSettings {
     /// Where new events go ("<connection key>|<calendar id>").
     #[serde(default)]
     pub default_calendar: String,
+    /// The one calendar whose all-day events can be small tasks (same form); empty = no tasks.
+    #[serde(default)]
+    pub tasks_calendar: String,
+    /// The day ("2026-12-14") each task moved since was first planned for, by event id.
+    #[serde(default)]
+    pub task_days: BTreeMap<String, String>,
+    /// The day and the week show someone else's events in a lane at the right.
+    #[serde(default)]
+    pub others_lane: bool,
+    /// The days off are left out of the views.
+    #[serde(default)]
+    pub hide_weekends: bool,
     /// Working hours, "09:00" and "18:00".
     #[serde(default = "work_from")]
     pub work_from: String,
@@ -257,6 +272,16 @@ pub struct CalendarSettings {
     /// Length of the times offered in an email, in minutes.
     #[serde(default = "slot")]
     pub slot_minutes: u32,
+}
+
+impl CalendarSettings {
+    /// Whether the small tasks are in this calendar.
+    pub fn has_tasks(&self, conn: &str, calendar: &str) -> bool {
+        self.tasks_calendar
+            .strip_prefix(conn)
+            .and_then(|r| r.strip_prefix('|'))
+            .is_some_and(|id| id == calendar)
+    }
 }
 
 fn work_from() -> String {
@@ -542,10 +567,12 @@ pub async fn respond(conn: &Connection, api: &Api, calendar: &str, id: &str, res
 }
 
 /// Everything of a connection between two moments: its calendars, and the events of
-/// each (read side by side). A calendar that cannot be read is left out with its error.
-pub async fn fetch(conn: &Connection, api: &Api, from: i64, to: i64) -> Result<Fetched> {
+/// each (read side by side), from the moment `from` gives for that calendar. A calendar
+/// that cannot be read is left out with its error.
+pub async fn fetch(conn: &Connection, api: &Api, from: impl Fn(&str) -> i64, to: i64) -> Result<Fetched> {
     let calendars = list_calendars(conn, api).await?;
-    let reads = futures::future::join_all(calendars.iter().map(|c| list_events(conn, api, &c.id, from, to))).await;
+    let reads =
+        futures::future::join_all(calendars.iter().map(|c| list_events(conn, api, &c.id, from(&c.id), to))).await;
     let mut events = Vec::new();
     let mut errors = Vec::new();
     for (c, r) in calendars.iter().zip(reads) {
@@ -1198,12 +1225,29 @@ mod tests {
     }
 
     #[test]
+    fn tasks_are_in_one_calendar_only() {
+        let mut s = CalendarSettings::default();
+        assert!(!s.has_tasks("calendar:google:jane@studio.example", ""));
+        s.tasks_calendar = "calendar:google:jane@studio.example|tasks@group".into();
+        assert!(s.has_tasks("calendar:google:jane@studio.example", "tasks@group"));
+        assert!(!s.has_tasks("calendar:google:jane@studio.example", "other@group"));
+        assert!(!s.has_tasks("calendar:google:jane@studio", "tasks@group"));
+    }
+
+    #[test]
     fn settings_have_sensible_defaults() {
         let s = CalendarSettings::default();
         assert_eq!((s.work_from.as_str(), s.work_to.as_str()), ("09:00", "18:00"));
         assert_eq!(s.work_days, [1, 2, 3, 4, 5]);
         assert_eq!(s.reminder_minutes, 10);
         assert!(s.count_maybe);
+        assert!(s.tasks_calendar.is_empty(), "no tasks until a calendar is chosen");
+        let s = CalendarSettings {
+            tasks_calendar: "calendar:google:jane@studio.example|tasks@group".into(),
+            task_days: [("ev1".to_string(), "2026-12-14".to_string())].into(),
+            others_lane: true,
+            ..s
+        };
         let back: CalendarSettings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
     }

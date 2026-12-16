@@ -30,6 +30,19 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// How far back the tasks' calendar is read, in seconds: a task left behind during a
+/// long absence is still found.
+const TASKS_BACK: i64 = 200 * 86400;
+
+/// From when a calendar is read, `from` being the moment asked for.
+fn reads_from(settings: &CalendarSettings, conn: &str, calendar: &str, from: i64) -> i64 {
+    if settings.has_tasks(conn, calendar) {
+        from.min(now() - TASKS_BACK)
+    } else {
+        from
+    }
+}
+
 fn find_conn(settings: &CalendarSettings, key: &str) -> CmdResult<Connection> {
     settings
         .connections
@@ -146,6 +159,9 @@ pub async fn calendar_disconnect(conn: String) -> CmdResult<CalendarSettings> {
     if s.default_calendar.starts_with(&format!("{conn}|")) {
         s.default_calendar.clear();
     }
+    if s.tasks_calendar.starts_with(&format!("{conn}|")) {
+        s.tasks_calendar.clear();
+    }
     calendar::save_settings(&s).map_err(err)?;
     secret::delete_refresh_token(&conn).ok();
     oauth::forget(&conn).await;
@@ -173,12 +189,13 @@ pub struct SyncError {
 /// What the local copy knows between two moments: shown at once, also offline.
 #[tauri::command]
 pub fn calendar_cached(from: i64, to: i64) -> CmdResult<Snapshot> {
-    let keys: Vec<String> = calendar::load_settings()
-        .map_err(err)?
-        .connections
-        .iter()
-        .map(Connection::key)
-        .collect();
+    let settings = calendar::load_settings().map_err(err)?;
+    let keys: Vec<String> = settings.connections.iter().map(Connection::key).collect();
+    let earliest = if settings.tasks_calendar.is_empty() {
+        from
+    } else {
+        from.min(now() - TASKS_BACK)
+    };
     Ok(with_store(|st| {
         let calendars: Vec<CalendarInfo> = st.calendars()?.into_iter().filter(|c| keys.contains(&c.conn)).collect();
         let synced = calendars
@@ -188,9 +205,10 @@ pub fn calendar_cached(from: i64, to: i64) -> CmdResult<Snapshot> {
             .unwrap_or(0);
         Ok(Snapshot {
             events: st
-                .events(from, to)?
+                .events(earliest, to)?
                 .into_iter()
                 .filter(|e| keys.contains(&e.conn))
+                .filter(|e| e.end > from || settings.has_tasks(&e.conn, &e.calendar))
                 .collect(),
             calendars,
             errors: Vec::new(),
@@ -202,11 +220,14 @@ pub fn calendar_cached(from: i64, to: i64) -> CmdResult<Snapshot> {
 /// Reads every connected calendar between two moments, then answers like `calendar_cached`.
 #[tauri::command]
 pub async fn calendar_sync(from: i64, to: i64) -> CmdResult<Snapshot> {
-    let settings = calendar::load_settings().map_err(err)?;
+    let settings = &calendar::load_settings().map_err(err)?;
     let reads = one_by_one(settings.connections.iter().map(|conn| async move {
         let r = with_api(conn, |api| {
             let conn = conn.clone();
-            async move { calendar::fetch(&conn, &api, from, to).await }
+            async move {
+                let key = conn.key();
+                calendar::fetch(&conn, &api, |id| reads_from(settings, &key, id, from), to).await
+            }
         })
         .await;
         (conn.key(), r)
@@ -220,7 +241,7 @@ pub async fn calendar_sync(from: i64, to: i64) -> CmdResult<Snapshot> {
                 with_store(|st| {
                     st.set_calendars(&key, &f.calendars)?;
                     for (cal, list) in &f.events {
-                        st.set_events(&key, cal, from, to, list, at)?;
+                        st.set_events(&key, cal, reads_from(settings, &key, cal, from), to, list, at)?;
                     }
                     Ok(())
                 });

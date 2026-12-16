@@ -245,6 +245,11 @@ pub(crate) fn body(input: &EventInput, creating: bool, with_times: bool) -> Valu
     if let Some(r) = input.repeat.as_ref().filter(|r| creating && !r.rule.is_empty()) {
         b["recurrence"] = r.google(input.all_day, &Value::Null);
     }
+    if creating && input.task {
+        b["transparency"] = json!("transparent");
+        b["visibility"] = json!("private");
+        b["reminders"] = json!({ "useDefault": false });
+    }
     b
 }
 
@@ -558,6 +563,27 @@ mod tests {
         let b = body(&change, false, true);
         assert!(b.get("conferenceData").is_none() && b.get("attendees").is_none() && b.get("description").is_none());
         assert!(b.get("recurrence").is_none());
+    }
+
+    #[test]
+    fn a_new_task_is_free_private_and_silent() {
+        let input = EventInput {
+            title: "- Call the printer".into(),
+            all_day: true,
+            start: "2026-12-16".into(),
+            end: "2026-12-17".into(),
+            task: true,
+            ..Default::default()
+        };
+        let b = body(&input, true, true);
+        assert_eq!(
+            (b["transparency"].as_str(), b["visibility"].as_str()),
+            (Some("transparent"), Some("private"))
+        );
+        assert_eq!(b["reminders"]["useDefault"], false);
+        // A change says nothing of it: what was chosen in the calendar's own page stays.
+        let b = body(&input, false, true);
+        assert!(b.get("transparency").is_none() && b.get("visibility").is_none() && b.get("reminders").is_none());
     }
 
     #[test]
