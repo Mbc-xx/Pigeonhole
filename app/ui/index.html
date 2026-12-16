@@ -31,6 +31,7 @@
     <symbol id="i-outdent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M12 10h8M12 14h8M4 19h16M8 9l-4 3 4 3z"/></symbol>
     <symbol id="i-snippet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9h8M8 12.5h5"/></symbol>
     <symbol id="i-quote" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14M10 8h9M10 12h9M10 16h6"/></symbol>
+    <symbol id="i-task" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.2l2.6 2.6 4.6-5.2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></symbol>
     <symbol id="i-important" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20v-1a5.5 5.5 0 0 1 9.2-4.1"/><path d="M15 17.5l2.2 2.2 4.3-4.7"/></symbol>
     <symbol id="i-important-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20v-1a5.5 5.5 0 0 1 9.2-4.1"/><path d="M16 15.5l4.5 4.5M20.5 15.5L16 20"/></symbol>
@@ -152,6 +153,7 @@
         <input id="search" type="search" placeholder="Search mail · Enter searches every folder" title="Words filter the lists as you type; Enter searches every folder.&#10;from:anna  to:tom  subject:invoice  from:&quot;Rachel Green&quot;&#10;after:2026-10-01  before:31/10/2026  date:2026-10 (a day, a month or a year; both ends included)" autocomplete="off" spellcheck="false" aria-label="Search emails">
       </div>
       <button id="refresh" class="icon-btn mail-only" title="Refresh all columns and reset their widths"><svg class="icon"><use href="#i-refresh"/></svg></button>
+      <div id="cal-light" class="sync cal-only" data-level="busy" hidden><span class="sync-light" role="img"></span><span class="cal-light-text muted"></span></div>
       <div id="cal-toolbar" class="cal-toolbar cal-only">
         <button type="button" id="cal-new" class="primary" title="New event (N)" aria-label="New event"><svg class="icon"><use href="#i-plus"/></svg></button>
         <button type="button" id="cal-today" title="Today (T)">Today</button>
@@ -167,6 +169,7 @@
         </div>
         <button type="button" id="cal-refresh" class="icon-btn" title="Read the calendars again"><svg class="icon"><use href="#i-refresh"/></svg></button>
         <button type="button" id="cal-view-menu" class="cal-view-btn" aria-haspopup="menu" aria-expanded="false" title="View: day, week, month… and the weekend"><span id="cal-view-label">Week</span><svg class="icon"><use href="#i-chevron"/></svg></button>
+        <button type="button" id="cal-tasks-toggle" class="icon-btn cal-tasks-toggle" aria-pressed="false" title="Tasks (L)" aria-label="Tasks"><svg class="icon"><use href="#i-task"/></svg><span id="cal-tasks-count"></span></button>
       </div>
       <button id="open-security" class="icon-btn bell-btn" title="Security of the app's components"><svg class="icon"><use href="#i-bell"/></svg><span id="security-count" class="bell-count"></span></button>
       <button id="open-settings" class="icon-btn" title="Settings"><svg class="icon"><use href="#i-settings"/></svg></button>
@@ -209,6 +212,7 @@
         </div>
         <div id="cal-view" class="cal-view" hidden>
           <main id="cal-main" class="cal-main"></main>
+          <aside id="cal-tasks" class="cal-tasks" aria-label="Tasks" hidden></aside>
         </div>
       </div>
     </div>

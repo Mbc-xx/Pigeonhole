@@ -4,8 +4,8 @@
 use crate::{err, AppState, CmdResult, CANCELLED};
 use kanbanmail_core::account::Provider;
 use kanbanmail_core::calendar::{
-    self, repeat::Repeat, Api, CalendarInfo, CalendarSettings, CalendarStore, Change, Connection, Event, EventInput,
-    Series,
+    self, recent::Recent, repeat::Repeat, Api, CalendarInfo, CalendarSettings, CalendarStore, Change, Connection,
+    Event, EventInput, Series,
 };
 use kanbanmail_core::{oauth, secret};
 use serde::Serialize;
@@ -21,6 +21,26 @@ fn store() -> &'static Mutex<Option<CalendarStore>> {
 fn with_store<T: Default>(f: impl FnOnce(&mut CalendarStore) -> anyhow::Result<T>) -> T {
     let mut guard = store().lock().unwrap_or_else(|p| p.into_inner());
     guard.as_mut().and_then(|s| f(s).ok()).unwrap_or_default()
+}
+
+/// What was just written, so that a list older than it does not undo it.
+fn recent<T>(f: impl FnOnce(&mut Recent) -> T) -> T {
+    static RECENT: OnceLock<Mutex<Recent>> = OnceLock::new();
+    f(&mut RECENT
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()))
+}
+
+/// Keeps a list of events read from a service; false if it is older than what is known.
+fn keep(reading: u64, conn: &str, calendar: &str, (from, to): (i64, i64), list: Vec<Event>) -> bool {
+    with_store(|st| {
+        let Some(list) = recent(|r| r.settle(reading, (conn, calendar), (from, to), list, now())) else {
+            return Ok(false);
+        };
+        st.set_events(conn, calendar, from, to, &list, now())?;
+        Ok(true)
+    })
 }
 
 fn now() -> i64 {
@@ -221,6 +241,7 @@ pub fn calendar_cached(from: i64, to: i64) -> CmdResult<Snapshot> {
 #[tauri::command]
 pub async fn calendar_sync(from: i64, to: i64) -> CmdResult<Snapshot> {
     let settings = &calendar::load_settings().map_err(err)?;
+    let reading = recent(Recent::reading);
     let reads = one_by_one(settings.connections.iter().map(|conn| async move {
         let r = with_api(conn, |api| {
             let conn = conn.clone();
@@ -234,17 +255,17 @@ pub async fn calendar_sync(from: i64, to: i64) -> CmdResult<Snapshot> {
     }))
     .await;
     let mut errors = Vec::new();
-    let at = now();
-    for (key, r) in reads {
+    for (conn, (key, r)) in settings.connections.iter().zip(reads) {
         match r {
             Ok(f) => {
-                with_store(|st| {
-                    st.set_calendars(&key, &f.calendars)?;
-                    for (cal, list) in &f.events {
-                        st.set_events(&key, cal, reads_from(settings, &key, cal, from), to, list, at)?;
+                with_store(|st| st.set_calendars(&key, &f.calendars));
+                for (cal, list) in f.events {
+                    let span = (reads_from(settings, &key, &cal, from), to);
+                    // Changed here while it was being read: read again.
+                    if !keep(reading, &key, &cal, span, list) {
+                        read_again(conn, &cal, span).await.ok();
                     }
-                    Ok(())
-                });
+                }
                 errors.extend(f.errors.into_iter().map(|(calendar, error)| SyncError {
                     conn: key.clone(),
                     calendar,
@@ -276,14 +297,23 @@ async fn one_by_one<F: std::future::Future>(it: impl Iterator<Item = F>) -> Vec<
 /// Reads one calendar again over the span already known (after a change).
 async fn refresh(conn: &Connection, calendar_id: &str) -> anyhow::Result<()> {
     let span = with_store(|st| st.synced(&conn.key(), calendar_id)).map(|(a, b, _)| (a, b));
-    let (from, to) = span.unwrap_or((now() - 35 * 86400, now() + 200 * 86400));
+    read_again(
+        conn,
+        calendar_id,
+        span.unwrap_or((now() - 35 * 86400, now() + 200 * 86400)),
+    )
+    .await
+}
+
+async fn read_again(conn: &Connection, calendar_id: &str, (from, to): (i64, i64)) -> anyhow::Result<()> {
+    let reading = recent(Recent::reading);
     let list = with_api(conn, |api| {
         let conn = conn.clone();
         let cal = calendar_id.to_string();
         async move { calendar::list_events(&conn, &api, &cal, from, to).await }
     })
     .await?;
-    with_store(|st| st.set_events(&conn.key(), calendar_id, from, to, &list, now()));
+    keep(reading, &conn.key(), calendar_id, (from, to), list);
     Ok(())
 }
 
@@ -313,6 +343,16 @@ pub async fn calendar_save_event(
     })
     .await
     .map_err(err)?;
+    // One event by itself is known as it was written; of a series, only the service knows.
+    let alone = change.series.is_none() && input.repeat.as_ref().is_none_or(|r| r.rule.is_empty());
+    recent(|r| {
+        r.changed(&conn, &calendar);
+        match (&saved, &change.id) {
+            (Some(e), _) if alone => r.wrote(&conn, &calendar, &e.id, Some(e.clone()), now()),
+            (_, Some(id)) => r.forget(&conn, &calendar, id),
+            _ => {}
+        }
+    });
     refresh(&c, &calendar).await.ok();
     Ok(saved)
 }
@@ -327,6 +367,10 @@ pub async fn calendar_delete_event(conn: String, calendar: String, id: String) -
     })
     .await
     .map_err(err)?;
+    recent(|r| {
+        r.changed(&conn, &calendar);
+        r.wrote(&conn, &calendar, &id, None, now());
+    });
     refresh(&c, &calendar).await.ok();
     Ok(())
 }
@@ -355,6 +399,7 @@ pub async fn calendar_end_series(conn: String, calendar: String, id: String, rul
     })
     .await
     .map_err(err)?;
+    recent(|r| r.changed(&conn, &calendar));
     refresh(&c, &calendar).await.ok();
     Ok(())
 }
@@ -370,6 +415,10 @@ pub async fn calendar_respond(conn: String, calendar: String, id: String, respon
     })
     .await
     .map_err(err)?;
+    recent(|r| {
+        r.changed(&conn, &calendar);
+        r.forget(&conn, &calendar, &id);
+    });
     refresh(&c, &calendar).await.ok();
     Ok(())
 }

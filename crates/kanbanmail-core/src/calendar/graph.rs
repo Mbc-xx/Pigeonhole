@@ -398,10 +398,11 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
         }
     };
     let path = format!("/me/events/{}", segment(target));
-    api.call(Method::PATCH, &path, &[], Some(&b), &[])
+    let changed = api
+        .call(Method::PATCH, &path, &[], Some(&b), &[("Prefer", PREFER)])
         .await
         .context("the event could not be changed")?;
-    Ok(None)
+    Ok((target == id).then_some(changed))
 }
 
 pub async fn delete_event(api: &Api, id: &str) -> Result<()> {

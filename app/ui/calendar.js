@@ -41,6 +41,7 @@
     synced: 0,
     loaded: null, // [from, to] in ms of what the local copy was asked for
     syncing: false,
+    writing: 0, // changes on their way to the services
     lastSync: 0,
   };
   const keyOf = (c) => `${c.conn}|${c.id}`;
@@ -251,15 +252,62 @@
     if (isOpen()) {
       renderCalList();
       // Not under the hands of who is looking at an event or dragging one.
-      if ($("cal-peek").hidden && !dialogOpen() && !document.querySelector("#cal-main .dragging, #cal-main .draft, #cal-main .task-new")) renderMain();
+      if ($("cal-peek").hidden && !dialogOpen() && !document.querySelector("#cal-main .dragging, #cal-main .draft, .task-new")) renderMain();
       else C.stale = true;
     }
     paintSyncState();
     checkReminders();
+    // Without a connection, again soon rather than at the next regular reading.
+    retrySoon();
     await inTurn(moveLateTasks);
   }
 
+  let retryTimer = null;
+  function retrySoon() {
+    clearTimeout(retryTimer);
+    if (C.errors.some((x) => isOfflineError(x.error))) retryTimer = setTimeout(() => sync(), 30_000);
+  }
+  addEventListener("online", () => sync());
+  addEventListener("offline", () => sync());
+  window.calendarWriting = (call) => {
+    C.writing++;
+    paintLight();
+    const done = (e) => {
+      C.writing--;
+      // Not read again at once: a late task that cannot move would go round for ever.
+      if (e !== undefined && isOfflineError(e) && !C.errors.length) {
+        C.errors = [{ conn: "", calendar: "", error: String(e) }];
+        paintSyncState();
+        retrySoon();
+      }
+      paintLight();
+    };
+    call.then(() => done(), done);
+  };
+  /// The connection light, as in the mail: green when everything is read, yellow while
+  /// reading or saving, red when a calendar cannot be read; its words only then.
+  function paintLight() {
+    const box = $("cal-light");
+    box.hidden = !connected();
+    const at = C.synced ? `updated ${new Date(C.synced * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : "";
+    let level = "on";
+    let short = "";
+    let full = ["In sync", at].filter(Boolean).join(" · ");
+    if (C.errors.length) {
+      level = "off";
+      const any = (re) => C.errors.some((x) => re.test(x.error));
+      short = C.errors.some((x) => isOfflineError(x.error)) ? "Offline" : any(/sign in again|expired/i) ? "Sign in again" : "Not in sync";
+      full = [short, at && `last ${at}`, ...C.errors.map((x) => (x.conn ? addressOf(x.conn) + ": " : "") + x.error)].filter(Boolean).join("\n");
+    } else if (C.writing) [level, full] = ["busy", "Saving…"];
+    else if (C.syncing || !C.lastSync) [level, full] = ["busy", "Reading the calendars…"];
+    box.dataset.level = level;
+    box.title = full;
+    box.querySelector(".sync-light").setAttribute("aria-label", full);
+    box.querySelector(".cal-light-text").textContent = short;
+  }
+
   function paintSyncState() {
+    paintLight();
     const box = $("cal-sync");
     if (!box) return;
     box.replaceChildren();
@@ -283,6 +331,7 @@
   // ---------- the calendar view ----------
   const ui = { view: local.get("cal-view") || "week", cursor: today(), selected: null };
   const HOUR = 46;
+  const TASKS_FOLDED = 3; // tasks per day before their row folds
   const ALLDAY_FOLDED = 2; // all-day events per day before the row folds
   const SMALL = 8; // an hour outside working time with nothing in it
   const FREE_EDGE = 14; // px left free right of the events, to click or drag a busy time
@@ -387,6 +436,7 @@
     $("cal-empty").hidden = connected();
     $("cal-view").hidden = !connected();
     $("cal-side").hidden = !connected();
+    paintLight();
     if (!connected()) renderConnectButtons($("cal-empty-buttons"));
   }
 
@@ -578,6 +628,7 @@
       const we = line("Show weekends", "E", showWeekends(), "menuitemcheckbox", toggleWeekends);
       if (ui.view === "day" || ui.view === "agenda") we.disabled = true;
       m.append(el("div", "menu-sep"), we);
+      if (taskCal()) m.append(line("Task list", "L", !C.settings.hide_task_list, "menuitemcheckbox", toggleTaskList));
       const timed = ui.view === "day" || ui.view === "week";
       const lay = (text, lane) => {
         const item = line(text, "", othersInLane() === lane, "menuitemradio", () => ((C.settings.others_lane = lane), saveSettings(), render()));
@@ -622,6 +673,7 @@
     if (!isOpen()) return;
     closePeek();
     const main = $("cal-main");
+    renderTaskList();
     if (searchWords().length) return renderSearch(main);
     if (ui.view === "month") {
       const first = new Date(ui.cursor.getFullYear(), ui.cursor.getMonth(), 1);
@@ -948,9 +1000,11 @@
   const taskWas = new Map(); // the day and title a task had before it was ticked, to untick it
   /// Draws the calendar again without taking the keyboard away from the box of `e`.
   function renderKeeping(e) {
-    const on = document.activeElement?.classList.contains("task-box") && document.activeElement.dataset.id === e.id;
+    const at = document.activeElement;
+    const on = at?.classList.contains("task-box") && at.dataset.id === e.id;
+    const where = at?.closest("#cal-tasks") ? "#cal-tasks" : "#cal-main";
     renderMain();
-    if (on) [...document.querySelectorAll("#cal-main .task-box")].find((b) => b.dataset.id === e.id)?.focus();
+    if (on) [...document.querySelectorAll(where + " .task-box")].find((b) => b.dataset.id === e.id)?.focus();
   }
   /// One write at a time: two quick clicks on a box arrive in their order.
   let taskWrites = Promise.resolve();
@@ -1011,7 +1065,8 @@
     };
     return b;
   }
-  function taskRow(e) {
+  /// `date`: its day beside it, where the place does not say it.
+  function taskRow(e, date = false) {
     const r = tag(el("div", "task" + (taskDone(e) ? " done" : "")), e);
     r.style.setProperty("--cal", colorOf(calOf(e)));
     const t = el("button", "task-t");
@@ -1019,6 +1074,7 @@
     t.append(taskWords(e));
     const since = taskSince(e);
     if (since) t.append(el("span", "since", since));
+    else if (date) t.append(el("span", "on", fmt(e.s, { weekday: "short", day: "numeric", month: "short" })));
     t.title = taskText(e);
     t.onclick = () => openPeek(e, t);
     r.append(taskBox(e), t);
@@ -1027,6 +1083,76 @@
   /// A task's title from what was typed: to do, unless it starts with another mark.
   /// "x " can also be the first word of a new one: only an edit skips a task.
   const asTask = (text, editing) => (TASK.test(text) && (editing || text[0] !== "x") ? text : "- " + text);
+  const TASKS_DONE = 30; // days the list goes back for what is done
+  let doneOpen = false;
+  /// The column beside the calendar: every task, whatever the days shown there.
+  function renderTaskList() {
+    const box = $("cal-tasks");
+    box.hidden = !taskCal() || !!C.settings.hide_task_list;
+    const button = $("cal-tasks-toggle");
+    const now = taskCal() ? C.events.filter((e) => isTask(e) && !taskDone(e)).length : 0;
+    button.setAttribute("aria-pressed", String(!box.hidden));
+    button.title = !taskCal() ? "Tasks: choose their calendar in the settings" : `${box.hidden ? "Show" : "Hide"} the task list (L)${now ? ` · ${now} to do` : ""}`;
+    button.setAttribute("aria-label", now ? `Tasks, ${now} to do` : "Tasks");
+    $("cal-tasks-count").textContent = now || "";
+    if (box.hidden) return box.replaceChildren();
+    const top = box.querySelector(".tl-list")?.scrollTop || 0;
+    const all = C.events.filter(isTask);
+    const open = all.filter((e) => !taskDone(e)).sort((a, b) => taskDay(a) - taskDay(b) || taskOrder(a, b));
+    const done = all.filter((e) => taskDone(e) && e.s >= addDays(today(), -TASKS_DONE)).sort((a, b) => b.s - a.s);
+    const head = el("div", "tl-head");
+    const x = el("button", "icon-btn");
+    x.type = "button";
+    x.title = "Close (the Tasks button in the top bar opens it again)";
+    x.setAttribute("aria-label", "Close the task list");
+    x.append(icon("close"));
+    x.onclick = toggleTaskList;
+    head.append(el("h2", null, "Tasks"), el("span", "muted", String(open.length)), el("span", "spacer"), x);
+    const list = el("div", "tl-list");
+    const monday = addDays(mondayOf(today()), 7);
+    const tomorrow = addDays(today(), 1);
+    const groups = [
+      ["Today", tomorrow],
+      ["Tomorrow", addDays(tomorrow, 1)],
+      ["This week", monday],
+      ["Next week", addDays(monday, 7)],
+      ["Later", null],
+    ];
+    let from = 0;
+    for (const [name, until] of groups) {
+      let to = from;
+      while (to < open.length && (!until || taskDay(open[to]) < until)) to++;
+      const here = open.slice(from, to);
+      from = to;
+      if (!here.length && name !== "Today") continue;
+      const h = el("h3", null, name);
+      if (here.length) h.append(el("span", "n", String(here.length)));
+      list.append(h);
+      if (name === "Today") list.append(addTaskField(today()));
+      list.append(...here.map((e) => taskRow(e, name !== "Today" && name !== "Tomorrow")));
+    }
+    if (done.length) {
+      const b = el("button", "tl-done" + (doneOpen ? " open" : ""), `Done · ${done.length}`);
+      b.type = "button";
+      b.title = `Done or skipped in the last ${TASKS_DONE} days`;
+      b.setAttribute("aria-expanded", String(doneOpen));
+      b.prepend(icon("chevron"));
+      b.onclick = () => {
+        doneOpen = !doneOpen;
+        renderTaskList();
+        box.querySelector(".tl-done").focus();
+      };
+      list.append(b);
+      if (doneOpen) list.append(...done.map((e) => taskRow(e, true)));
+    }
+    box.replaceChildren(head, list);
+    list.scrollTop = top;
+  }
+  function toggleTaskList() {
+    C.settings.hide_task_list = !C.settings.hide_task_list;
+    saveSettings();
+    render();
+  }
   function addTaskField(day) {
     const key = dayKey(day);
     const b = el("button", "task-add", "Add a task");
@@ -1035,6 +1161,7 @@
     b.dataset.day = key;
     b.setAttribute("aria-label", "Add a task on " + fmt(day, { weekday: "long", day: "numeric", month: "long" }));
     b.onclick = () => {
+      const where = b.closest("#cal-tasks") ? "#cal-tasks" : "#cal-main";
       const i = el("input", "task-new");
       i.placeholder = "What to do";
       i.setAttribute("aria-label", b.getAttribute("aria-label"));
@@ -1058,7 +1185,7 @@
           await inTurn(() => invoke("calendar_save_event", { conn: c.conn, calendar: c.id, change: { id: null, series: null, scope: "one" }, input: { ...inputOf(e, t), meet: "none", task: true } }));
           await loadCached();
           renderMain();
-          if (again) document.querySelector(`.task-add[data-day="${key}"]`)?.click();
+          if (again) document.querySelector(`${where} .task-add[data-day="${key}"]`)?.click();
         } catch (err) {
           over = false;
           i.readOnly = false;
@@ -1227,12 +1354,40 @@
       allday.append(cell);
     });
 
-    // Tasks have their own row, never folded: the one thing it must not do is hide one.
+    // Tasks have their own row: three a day, so that the hours stay in sight; it says how many more.
     const tasks = el("div", "tg-allday tg-tasks");
-    tasks.append(el("div", "lbl", "tasks"));
-    for (const d of dates) {
+    const tasksOf = dates.map((d) => onDay(list, d).filter(isTask).sort(taskOrder));
+    const manyTasks = tasksOf.some((x) => x.length > TASKS_FOLDED);
+    const tasksOpen = manyTasks && local.get("cal-tasks-open") === "1";
+    const foldTasks = () => {
+      local.set("cal-tasks-open", tasksOpen ? "" : "1");
+      renderMain();
+    };
+    const tasksLbl = el("div", "lbl", "tasks");
+    if (manyTasks) {
+      const t = el("button", "allday-toggle" + (tasksOpen ? " open" : ""));
+      t.type = "button";
+      t.title = tasksOpen ? "Show fewer tasks" : "Show every task";
+      t.setAttribute("aria-label", t.title);
+      t.setAttribute("aria-expanded", String(tasksOpen));
+      t.append(icon("chevron"));
+      t.onclick = foldTasks;
+      tasksLbl.append(t);
+    }
+    tasks.append(tasksLbl);
+    for (const [i, d] of dates.entries()) {
       const cell = el("div", "cell" + (sameDay(d, now) ? " today" : ""));
-      cell.append(...onDay(list, d).filter(isTask).sort(taskOrder).map(taskRow));
+      const shown = tasksOpen ? tasksOf[i] : tasksOf[i].slice(0, TASKS_FOLDED);
+      cell.append(...shown.map((e) => taskRow(e)));
+      const rest = tasksOf[i].slice(shown.length);
+      if (rest.length) {
+        const left = rest.filter((e) => !taskDone(e)).length;
+        const more = el("button", "allday-more", left ? `+${left} more` : `${rest.length} done`);
+        more.type = "button";
+        more.title = rest.map(taskText).join("\n");
+        more.onclick = foldTasks;
+        cell.append(more);
+      }
       // Today's field stays on top, in reach however long the list.
       if (d >= today()) sameDay(d, now) ? cell.prepend(addTaskField(d)) : cell.append(addTaskField(d));
       tasks.append(cell);
@@ -3617,6 +3772,15 @@
   // Anything else in the sidebar goes back to the mail.
   for (const id of ["nav-board", "nav-all", "folder-list", "task-list"]) $(id).addEventListener("click", closeCalendar, true);
   $("cal-view-menu").onclick = openViewMenu;
+  // Without a calendar for the tasks, the button leads to where one is chosen.
+  $("cal-tasks-toggle").onclick = async () => {
+    if (taskCal()) return toggleTaskList();
+    if (!(await openSettings())) return;
+    showSettingsTab("calendar");
+    await renderCalendarSettings();
+    $("cal-set-tasks").scrollIntoView({ block: "center" });
+    $("cal-set-tasks").focus();
+  };
   // The grid follows the window's size.
   let resizing = null;
   addEventListener("resize", () => {
@@ -3821,7 +3985,7 @@
       const typing = ev.target.closest?.("input, textarea, select, [contenteditable='true']");
       if (typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const k = ev.key.toLowerCase();
-      const run = { "/": () => $("cal-search").focus(), t: () => $("cal-today").click(), n: newEvent, arrowleft: () => step(-1), arrowright: () => step(1), d: () => setView("day"), w: () => setView("week"), 2: () => setView("2weeks"), x: () => setView("2weeks"), e: toggleWeekends, m: () => setView("month"), a: () => setView("agenda") }[k];
+      const run = { "/": () => $("cal-search").focus(), t: () => $("cal-today").click(), n: newEvent, arrowleft: () => step(-1), arrowright: () => step(1), d: () => setView("day"), w: () => setView("week"), 2: () => setView("2weeks"), x: () => setView("2weeks"), e: toggleWeekends, l: () => taskCal() && toggleTaskList(), m: () => setView("month"), a: () => setView("agenda") }[k];
       if (!run && k.length !== 1) return;
       // The board's own keys do nothing here.
       ev.preventDefault();
