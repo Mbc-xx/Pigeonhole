@@ -1729,6 +1729,24 @@ body.resizing { cursor: col-resize; user-select: none; }
 .series-box { width: min(440px, 100%); padding: 20px; }
 .series-box h2 { margin: 0 0 6px; font-size: 17px; }
 .series-actions { display: flex; gap: 8px; margin-top: 16px; }
+.series-scopes { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+.series-scopes label { display: flex; align-items: center; gap: 10px; padding: 7px 4px; cursor: pointer; }
+.series-scopes label[hidden] { display: none; }
+.repeat-box { width: min(380px, 100%); }
+.repeat-box input[type="number"], .repeat-box input[type="date"], .repeat-box select { font: inherit; color: var(--text); background: transparent; border: var(--hairline) solid var(--field-line); border-radius: var(--r-s); padding: 6px 8px; }
+.repeat-box input:focus, .repeat-box select:focus { outline: none; border-color: var(--accent); }
+.repeat-box input:disabled { opacity: .45; }
+.repeat-box input[type="number"] { width: 64px; }
+.rep-line { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.rep-block { margin-top: 16px; }
+.rep-days { display: flex; gap: 8px; margin-top: 8px; }
+.rep-days button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 0; font-size: 12.5px; background: var(--hover); color: var(--text); }
+.rep-days button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+#rep-month { margin-top: 16px; max-width: 100%; }
+.rep-ends { border: 0; padding: 0; margin: 18px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.rep-ends legend { padding: 0; margin-bottom: 6px; }
+.rep-ends label { display: inline-flex; align-items: center; gap: 10px; min-width: 84px; min-height: 32px; }
+.rep-end { display: flex; align-items: center; gap: 8px; }
 
 /* ---------- compose with availability ---------- */
 .avail-toggle { gap: 6px; font-size: 13px; padding: 4px 10px; align-self: center; }
@@ -1807,7 +1825,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .cal-main { isolation: isolate; }
 #cal-editor { z-index: 30; }
 #cal-rules { z-index: 32; }
-#cal-series { z-index: 35; }
+#cal-series, #cal-repeat { z-index: 35; }
 
 /* ---------- "yours" in a shared calendar ---------- */
 .ev.others { background: var(--card); border-style: dashed; border-color: color-mix(in srgb, var(--cal) 45%, var(--card)); color: color-mix(in srgb, var(--text) 72%, var(--card)); }

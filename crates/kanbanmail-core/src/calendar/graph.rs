@@ -1,9 +1,10 @@
 //! Microsoft 365 and Outlook.com calendars (Microsoft Graph).
 
 use super::google::{place_with_link, segment};
-use super::time::{format_date, parse_moment, shift_wall_clock, weekday};
+use super::repeat::Repeat;
+use super::time::{format_date, parse_moment};
 use super::{find_meeting, meeting_kind, Api, Attendee, CalendarInfo, Change, Event, EventInput, Scope};
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use reqwest::Method;
 use serde_json::{json, Value};
 
@@ -88,7 +89,7 @@ pub async fn list_events(api: &Api, conn: &str, calendar: &str, from: i64, to: i
         ("$top", "250".to_string()),
         (
             "$select",
-            "id,subject,body,start,end,isAllDay,location,attendees,organizer,isOrganizer,onlineMeeting,onlineMeetingUrl,seriesMasterId,iCalUId,showAs,isCancelled,responseStatus,webLink".to_string(),
+            "id,subject,body,start,end,isAllDay,location,attendees,organizer,isOrganizer,onlineMeeting,onlineMeetingUrl,seriesMasterId,originalStart,iCalUId,showAs,isCancelled,responseStatus,webLink".to_string(),
         ),
     ];
     let path = format!("/me/calendars/{}/calendarView", segment(calendar));
@@ -132,6 +133,7 @@ pub(crate) fn event_of(e: &Value, conn: &str, calendar: &str, me: &str) -> Optio
         .into(),
         free: e["showAs"] == "free",
         series: e["seriesMasterId"].as_str().map(String::from),
+        original: e["originalStart"].as_str().and_then(parse_moment),
         ical_uid: e["iCalUId"].as_str().unwrap_or_default().to_string(),
         web_link: e["webLink"].as_str().unwrap_or_default().to_string(),
         i_organize: e["isOrganizer"].as_bool() == Some(true),
@@ -193,30 +195,6 @@ pub(crate) fn event_of(e: &Value, conn: &str, calendar: &str, me: &str) -> Optio
     Some(ev)
 }
 
-const DAYS: [&str; 7] = [
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-];
-
-fn recurrence(repeat: &str, start: &str) -> Option<Value> {
-    let date = start.get(..10)?;
-    let days = super::time::parse_date(date)?;
-    let pattern = match repeat {
-        "weekly" => json!({ "type": "weekly", "interval": 1, "daysOfWeek": [DAYS[weekday(days) as usize - 1]] }),
-        "weekdays" => json!({ "type": "weekly", "interval": 1, "daysOfWeek": &DAYS[..5] }),
-        "monthly" => {
-            json!({ "type": "absoluteMonthly", "interval": 1, "dayOfMonth": date[8..10].parse::<u32>().ok()? })
-        }
-        _ => return None,
-    };
-    Some(json!({ "pattern": pattern, "range": { "type": "noEnd", "startDate": date } }))
-}
-
 fn when(input: &EventInput, value: &str) -> Value {
     let v = if input.all_day && value.len() == 10 {
         format!("{value}T00:00:00")
@@ -226,7 +204,7 @@ fn when(input: &EventInput, value: &str) -> Value {
     json!({ "dateTime": v, "timeZone": input.time_zone })
 }
 
-pub(crate) fn body(input: &EventInput, cal: &CalendarInfo, creating: bool, with_times: bool) -> Value {
+pub(crate) fn body(input: &EventInput, cal: &CalendarInfo, with_times: bool) -> Value {
     // A place is short for Microsoft: a long link goes in the notes of a new event.
     let place = place_with_link(input);
     let link_in_notes = place.chars().count() > 255 && input.notes.is_some();
@@ -257,57 +235,159 @@ pub(crate) fn body(input: &EventInput, cal: &CalendarInfo, creating: bool, with_
         b["isOnlineMeeting"] = json!(true);
         b["onlineMeetingProvider"] = json!(cal.meet_provider);
     }
-    if creating {
-        if let Some(r) = recurrence(&input.repeat, &input.start) {
-            b["recurrence"] = r;
+    b
+}
+
+/// The rule in Microsoft's form, or why it cannot be written.
+fn recurrence(r: &Repeat, start: &str) -> Result<Value> {
+    if r.rule.is_empty() {
+        return Ok(Value::Null);
+    }
+    r.graph(start).context("Microsoft cannot repeat an event this way")
+}
+
+/// An event with its rule; times in UTC, the description as text.
+pub async fn read_event(api: &Api, id: &str) -> Result<Value> {
+    api.call(
+        Method::GET,
+        &format!("/me/events/{}", segment(id)),
+        &[],
+        None,
+        &[("Prefer", PREFER)],
+    )
+    .await
+    .context("the series could not be read")
+}
+
+/// Changes only the rule of a series, given as Microsoft has it.
+pub async fn set_rule(api: &Api, series: &Value, rule: &Repeat) -> Result<()> {
+    let start = series["recurrence"]["range"]["startDate"].as_str().unwrap_or_default();
+    write_rule(api, series, recurrence(rule, start)?).await
+}
+
+async fn write_rule(api: &Api, series: &Value, recurrence: Value) -> Result<()> {
+    let id = series["id"].as_str().context("the series is no longer there")?;
+    api.call(
+        Method::PATCH,
+        &format!("/me/events/{}", segment(id)),
+        &[],
+        Some(&json!({ "recurrence": recurrence })),
+        &[],
+    )
+    .await
+    .context("the series could not be changed")?;
+    Ok(())
+}
+
+/// What a new series takes from the one it goes on from.
+const KEPT_FIELDS: [&str; 13] = [
+    "body",
+    "categories",
+    "importance",
+    "sensitivity",
+    "showAs",
+    "isReminderOn",
+    "reminderMinutesBeforeStart",
+    "responseRequested",
+    "allowNewTimeProposals",
+    "hideAttendees",
+    "isOnlineMeeting",
+    "onlineMeetingProvider",
+    "location",
+];
+
+fn going_on(old: &Value) -> Value {
+    let mut b = json!({});
+    for f in KEPT_FIELDS {
+        if !old[f].is_null() {
+            b[f] = old[f].clone();
         }
     }
+    if old["isOnlineMeeting"].as_bool() == Some(true) {
+        // The joining details below the line are the old meeting's: the new one writes its own.
+        let text = old["body"]["content"].as_str().unwrap_or_default();
+        let notes = text.split("____________________").next().unwrap_or_default().trim();
+        b["body"] = json!({ "contentType": "text", "content": notes });
+    } else if let Some(o) = b.as_object_mut() {
+        o.remove("isOnlineMeeting");
+        o.remove("onlineMeetingProvider");
+    }
+    b["attendees"] = old["attendees"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|a| json!({ "emailAddress": a["emailAddress"], "type": a["type"] }))
+        .collect();
     b
 }
 
 /// A new event comes back as the service has it (times in UTC); a change gives `None`.
 pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &EventInput) -> Result<Option<Value>> {
-    let (id, series, scope, shift) = (
-        change.id.as_deref(),
-        change.series.as_deref(),
-        change.scope,
-        change.shift,
-    );
-    let Some(id) = id else {
-        let b = body(input, cal, true, true);
-        return api
-            .call(
-                Method::POST,
-                &format!("/me/calendars/{}/events", segment(&cal.id)),
-                &[],
-                Some(&b),
-                &[("Prefer", PREFER)],
-            )
+    let create = |b: Value| async move {
+        let path = format!("/me/calendars/{}/events", segment(&cal.id));
+        api.call(Method::POST, &path, &[], Some(&b), &[("Prefer", PREFER)])
             .await
-            .context("the event could not be created")
-            .map(Some);
     };
-    let (target, with_times) = match (scope, series) {
-        (Scope::All, Some(master)) => (master.to_string(), false),
-        _ => (id.to_string(), true),
-    };
-    let path = format!("/me/events/{}", segment(&target));
-    let mut b = body(input, cal, false, with_times);
-    if !with_times {
-        if let Some((ds, de)) = shift.filter(|s| *s != (0, 0)) {
-            // The series' first event, on its own clock (no UTC preference here).
-            let m = api
-                .call(Method::GET, &path, &[("$select", "start,end".to_string())], None, &[])
-                .await?;
-            for (k, by) in [("start", ds), ("end", de)] {
-                let wall = m[k]["dateTime"].as_str().context("unreadable time")?;
-                b[k] = json!({
-                    "dateTime": shift_wall_clock(wall, by).context("unreadable time")?,
-                    "timeZone": m[k]["timeZone"].as_str().unwrap_or(&input.time_zone),
-                });
-            }
+    // The rule, for an event that starts then.
+    let repeat = |start: &str| input.repeat.as_ref().map(|r| recurrence(r, start)).transpose();
+    let Some(id) = change.id.as_deref() else {
+        let mut b = body(input, cal, true);
+        if let Some(r) = repeat(&input.start)?.filter(|r| !r.is_null()) {
+            b["recurrence"] = r;
         }
-    }
+        return create(b).await.context("the event could not be created").map(Some);
+    };
+    let (target, b) = match (change.scope, change.series.as_deref()) {
+        (Scope::Following, Some(master)) => {
+            let before = change.before.as_ref().context("the series has no end to write")?;
+            let old = read_event(api, master).await?;
+            if old["isOrganizer"].as_bool() == Some(false) {
+                bail!("only the organizer can change this and the following events");
+            }
+            let mut new = going_on(&old);
+            if let (Some(o), Value::Object(c)) = (new.as_object_mut(), body(input, cal, true)) {
+                o.extend(c);
+            }
+            if let Some(r) = repeat(&input.start)?.filter(|r| !r.is_null()) {
+                new["recurrence"] = r;
+            }
+            set_rule(api, &old, before).await?;
+            return match create(new).await {
+                Ok(v) => Ok(Some(v)),
+                Err(e) => {
+                    // Not split: the series goes on as it was.
+                    write_rule(api, &old, old["recurrence"].clone())
+                        .await
+                        .context("the following events could not be created, and the series now ends before them")?;
+                    Err(e.context("the following events could not be changed"))
+                }
+            };
+        }
+        (Scope::All, Some(master)) => {
+            let stops = input.repeat.as_ref().is_some_and(|r| r.rule.is_empty());
+            // A series that stops repeating leaves the event in hand.
+            let mut b = body(input, cal, stops);
+            let mut start = input.start.clone();
+            if let Some(first) = change.first.as_ref().filter(|_| !stops) {
+                b["isAllDay"] = json!(input.all_day);
+                b["start"] = when(input, &first.start);
+                b["end"] = when(input, &first.end);
+                start = first.start.clone();
+            }
+            if let Some(r) = repeat(&start)? {
+                b["recurrence"] = r;
+            }
+            (master, b)
+        }
+        _ => {
+            let mut b = body(input, cal, true);
+            if let Some(r) = repeat(&input.start)?.filter(|r| !r.is_null()) {
+                b["recurrence"] = r;
+            }
+            (id, b)
+        }
+    };
+    let path = format!("/me/events/{}", segment(target));
     api.call(Method::PATCH, &path, &[], Some(&b), &[])
         .await
         .context("the event could not be changed")?;
@@ -384,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_teams_event_repeats_on_its_weekday() {
+    fn a_new_event_can_have_a_teams_meeting() {
         let cal = calendar_of(
             &json!({"id": "cal", "name": "Calendar", "canEdit": true, "isDefaultCalendar": true, "hexColor": "",
                     "color": "lightTeal", "defaultOnlineMeetingProvider": "teamsForBusiness",
@@ -398,13 +478,10 @@ mod tests {
             end: "2026-12-10T10:00:00".into(),
             time_zone: "Europe/Rome".into(),
             meet: "auto".into(),
-            repeat: "weekly".into(),
             ..Default::default()
         };
-        let b = body(&input, &cal, true, true);
+        let b = body(&input, &cal, true);
         assert_eq!(b["onlineMeetingProvider"], "teamsForBusiness");
-        assert_eq!(b["recurrence"]["pattern"]["daysOfWeek"], json!(["thursday"]));
-        assert_eq!(b["recurrence"]["range"]["startDate"], "2026-12-10");
         assert_eq!(
             b["start"],
             json!({"dateTime": "2026-12-10T09:30:00", "timeZone": "Europe/Rome"})
@@ -415,9 +492,6 @@ mod tests {
             end: "2026-12-11".into(),
             ..input
         };
-        assert_eq!(
-            body(&all_day, &cal, false, true)["end"]["dateTime"],
-            "2026-12-11T00:00:00"
-        );
+        assert_eq!(body(&all_day, &cal, true)["end"]["dateTime"], "2026-12-11T00:00:00");
     }
 }

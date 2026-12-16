@@ -183,6 +183,10 @@ variables come from there.
   the editor adds a Teams or Google Meet link, or one of your own (Zoom, Webex…),
   and invites guests. Join with one button, answer invitations (Yes / Maybe /
   No) and see who is coming.
+- **Repeating events as in Google Calendar**, for both services: every day,
+  week, month or year, every weekday, or your own (every 2 weeks on Monday and
+  Wednesday, until a date or a number of times). Change or delete this event,
+  this and the following, or all.
 - **Search** (/) finds events by the words in their title or description,
   accents aside, coming ones first and then the past; a double click shows the
   event on its day.

@@ -943,10 +943,6 @@
           <svg class="icon"><use href="#i-repeat"/></svg>
           <select id="ev-repeat" aria-label="Repeat">
             <option value="">Does not repeat</option>
-            <option value="weekly">Every week on this day</option>
-            <option value="weekdays">Every weekday (Mon–Fri)</option>
-            <option value="monthly">Every month</option>
-            <option value="series" hidden>Repeats</option>
           </select>
         </div>
         <div class="ev-row">
@@ -1032,16 +1028,47 @@
 
   <!-- Which events of a series -->
   <div id="cal-series" class="reader-backdrop" hidden>
-    <div class="reader series-box" role="dialog" aria-labelledby="cal-series-q">
-      <h2 id="cal-series-q">Change a repeating event</h2>
-      <p class="muted" id="cal-series-text">This event repeats. Change only this one, or every event of the series?</p>
-      <div class="series-actions">
-        <button type="button" id="cal-series-cancel">Cancel</button>
-        <div class="spacer"></div>
-        <button type="button" id="cal-series-all">All events</button>
-        <button type="button" id="cal-series-one" class="primary">Only this event</button>
+    <form id="cal-series-form" class="reader series-box" role="dialog" aria-labelledby="cal-series-q">
+      <h2 id="cal-series-q">Edit recurring event</h2>
+      <div class="series-scopes" role="radiogroup" aria-labelledby="cal-series-q">
+        <label id="cal-series-one"><input type="radio" name="cal-scope" value="one"> This event</label>
+        <label><input type="radio" name="cal-scope" value="following"> This and following events</label>
+        <label><input type="radio" name="cal-scope" value="all"> All events</label>
       </div>
-    </div>
+      <div class="series-actions">
+        <div class="spacer"></div>
+        <button type="button" id="cal-series-cancel">Cancel</button>
+        <button type="submit" class="primary">OK</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- A repetition of one's own -->
+  <div id="cal-repeat" class="reader-backdrop" hidden>
+    <form id="cal-repeat-form" class="reader series-box repeat-box" role="dialog" aria-labelledby="cal-repeat-q">
+      <h2 id="cal-repeat-q">Custom recurrence</h2>
+      <div class="rep-line">
+        <label for="rep-interval">Repeat every</label>
+        <input id="rep-interval" type="number" min="1" max="99" required>
+        <select id="rep-freq" aria-label="Unit"><option value="DAILY">day</option><option value="WEEKLY">week</option><option value="MONTHLY">month</option><option value="YEARLY">year</option></select>
+      </div>
+      <div id="rep-week" class="rep-block">
+        <span id="rep-week-q">Repeat on</span>
+        <div id="rep-days" class="rep-days" role="group" aria-labelledby="rep-week-q"></div>
+      </div>
+      <select id="rep-month" aria-label="Day of the month"></select>
+      <fieldset class="rep-ends">
+        <legend>Ends</legend>
+        <label><input type="radio" name="rep-end" value="never"> Never</label>
+        <div class="rep-end"><label><input type="radio" name="rep-end" value="until"> On</label><input id="rep-until" type="date" aria-label="Last day"></div>
+        <div class="rep-end"><label><input type="radio" name="rep-end" value="count"> After</label><input id="rep-count" type="number" min="1" max="730" aria-label="Occurrences"><span>occurrences</span></div>
+      </fieldset>
+      <div class="series-actions">
+        <div class="spacer"></div>
+        <button type="button" id="rep-cancel">Cancel</button>
+        <button type="submit" class="primary">Done</button>
+      </div>
+    </form>
   </div>
 
   <script src="app.js"></script>
@@ -1052,6 +1079,7 @@
   <script src="compose.js"></script>
   <script src="security.js"></script>
   <script src="settings.js"></script>
+  <script src="repeat.js"></script>
   <script src="calendar.js"></script>
 </body>
 </html>
