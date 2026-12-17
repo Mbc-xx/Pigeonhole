@@ -31,7 +31,8 @@ async function open(list, { chosen = `${CONN}|tasks`, fails = () => false, task_
       calendar_sync: snap,
       calendar_by_uid: () => [],
       calendar_save_event: (a) => {
-        if (fails()) throw "offline";
+        const no = fails();
+        if (no) throw no === true ? "offline" : no;
         saves.push(structuredClone(a));
         const { change, input } = a;
         if (!change.id) return events.push({ ...ev("n" + events.length, input.title, 0, a.calendar), start_date: input.start, end_date: input.end }), null;
@@ -221,4 +222,58 @@ test("without a calendar for tasks, the button opens the setting that chooses it
   app.$("cal-tasks-toggle").click();
   await app.until(() => !app.$("settings").hidden && app.document.activeElement === app.$("cal-set-tasks"), "the setting");
   assert.equal(app.get(`document.querySelector('.tab-panel[data-panel="calendar"]').hidden`), false);
+});
+
+test("a task is dragged to another day, never back in time, and a drag opens nothing", async () => {
+  const { app, saves, row } = await open([["- carry me", 0], ["+ over", 0]]);
+  const fire = (target, type, x, y = 10) => target.dispatchEvent(new app.window.MouseEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true }));
+  let under = null;
+  app.document.elementFromPoint = () => under;
+  const at = (n) => app.document.querySelector(`#mini-month [data-drop="${key(n)}"]`);
+  const drag = async (text, n) => {
+    const r = row(text);
+    under = at(n);
+    assert.ok(under, "a day of the small month");
+    fire(r, "pointerdown", 10);
+    fire(app.window, "pointermove", 80);
+    const shown = !!app.document.querySelector(".drop-here");
+    fire(app.window, "pointerup", 80);
+    fire(r.querySelector(".task-t"), "click", 80);
+    await wait(60);
+    assert.equal(app.document.querySelector(".task-ghost, .drop-here"), null);
+    assert.equal(app.$("cal-peek").hidden, true);
+    return shown;
+  };
+  // Some day of the small month ahead and behind, whatever today is.
+  assert.equal(await drag("carry me", 1), true);
+  assert.equal(saves.length, 1);
+  assert.deepEqual([saves[0].input.start, saves[0].input.end], [key(1), key(2)]);
+  app.run(`document.querySelector("#toast button")`).click();
+  await wait(60);
+  assert.equal(saves.at(-1).input.start, key(0));
+  assert.equal(await drag("carry me", 0), true, "its own day");
+  const before = at(-1);
+  if (before) {
+    assert.equal(await drag("carry me", -1), false);
+    assert.equal(saves.length, 2);
+    await drag("over", -1);
+    assert.equal(saves.at(-1).input.start, key(-1), "one that is done can");
+  }
+  // A simple click still opens it.
+  const t = app.run(`document.querySelector(".tg-tasks .task-t")`);
+  fire(t, "pointerdown", 10);
+  fire(app.window, "pointerup", 10);
+  t.click();
+  assert.equal(app.$("cal-peek").hidden, false);
+});
+
+test("a late task the service refuses to move is said once", async () => {
+  let no = true;
+  const { app, sync } = await open([["- stuck", -1]], { fails: () => no && "refused" });
+  const said = () => app.$("toast").textContent;
+  await sync();
+  assert.match(said(), /Could not move “stuck” to today/);
+  app.$("toast").hidden = true;
+  await sync();
+  assert.equal(app.$("toast").hidden, true, "not at every reading");
 });

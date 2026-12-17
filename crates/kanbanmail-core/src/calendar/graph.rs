@@ -266,6 +266,21 @@ pub async fn read_event(api: &Api, id: &str) -> Result<Value> {
     .context("the series could not be read")
 }
 
+/// An event as a write answered it. Microsoft can give its times on the event's own
+/// clock there, whatever was asked for, and taken as UTC they would be hours off: then it
+/// is read again in UTC. None if it cannot be: better unknown than at another time.
+async fn in_utc(api: &Api, event: Value) -> Option<Value> {
+    let utc = |e: &Value| {
+        ["start", "end"]
+            .iter()
+            .all(|k| matches!(e[k]["timeZone"].as_str(), None | Some("UTC")))
+    };
+    if utc(&event) {
+        return Some(event);
+    }
+    read_event(api, event["id"].as_str()?).await.ok().filter(utc)
+}
+
 /// Changes only the rule of a series, given as Microsoft has it.
 pub async fn set_rule(api: &Api, series: &Value, rule: &Repeat) -> Result<()> {
     let start = series["recurrence"]["range"]["startDate"].as_str().unwrap_or_default();
@@ -345,7 +360,8 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
         if input.task {
             as_task(&mut b);
         }
-        return create(b).await.context("the event could not be created").map(Some);
+        let made = create(b).await.context("the event could not be created")?;
+        return Ok(in_utc(api, made).await);
     };
     let (target, b) = match (change.scope, change.series.as_deref()) {
         (Scope::Following, Some(master)) => {
@@ -402,7 +418,10 @@ pub async fn save_event(api: &Api, cal: &CalendarInfo, change: &Change, input: &
         .call(Method::PATCH, &path, &[], Some(&b), &[("Prefer", PREFER)])
         .await
         .context("the event could not be changed")?;
-    Ok((target == id).then_some(changed))
+    if target != id {
+        return Ok(None);
+    }
+    Ok(in_utc(api, changed).await)
 }
 
 pub async fn delete_event(api: &Api, id: &str) -> Result<()> {

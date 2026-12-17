@@ -2070,3 +2070,17 @@ body:has(#composer:not([hidden]):not(.minimized)):not(:has(#reader:not([hidden])
 .cal-tasks-toggle[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 #cal-tasks-count { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #cal-tasks-count:empty { display: none; }
+
+/* Dragging in the calendar never selects text: the window's engine wants the prefix too */
+.tg-col, .tg-heads, .tg-allday, .mg, .mg-heads, .ev, body.cal-holding, body.cal-holding * { -webkit-user-select: none; user-select: none; }
+.tg-allday input, .mg input { -webkit-user-select: text; user-select: text; }
+body.cal-holding .ev.dragging { cursor: grabbing; }
+
+/* A task carried to another day */
+.task.dragging { opacity: .4; }
+.task-ghost { position: fixed; left: 0; top: 0; z-index: 200; max-width: 240px; padding: 4px 9px; border-radius: 6px; background: var(--card); color: var(--text); border: 1.5px solid var(--cal); box-shadow: var(--shadow-lift); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.task-ghost.nowhere { opacity: .55; border-style: dashed; }
+.drop-here:not(.tg-col) { background: var(--accent-soft) !important; }
+.tg-col.drop-here { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--accent) 8%, transparent); }
+.mini-grid .drop-here { color: var(--accent-ink); }
+body.cal-holding:has(.task-ghost), body.cal-holding:has(.task-ghost) * { cursor: grabbing !important; }

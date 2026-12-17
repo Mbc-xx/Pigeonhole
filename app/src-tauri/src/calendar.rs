@@ -5,12 +5,12 @@ use crate::{err, AppState, CmdResult, CANCELLED};
 use kanbanmail_core::account::Provider;
 use kanbanmail_core::calendar::{
     self, recent::Recent, repeat::Repeat, Api, CalendarInfo, CalendarSettings, CalendarStore, Change, Connection,
-    Event, EventInput, Series,
+    Event, EventInput, Scope, Series,
 };
 use kanbanmail_core::{oauth, secret};
 use serde::Serialize;
 use std::sync::{Mutex, OnceLock};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 /// The local copy, opened on first use (None if it cannot be opened: then nothing is kept).
 fn store() -> &'static Mutex<Option<CalendarStore>> {
@@ -317,6 +317,17 @@ async fn read_again(conn: &Connection, calendar_id: &str, (from, to): (i64, i64)
     Ok(())
 }
 
+/// The services can list a change some seconds after accepting it: the calendar is read
+/// once more then, and the window told. Of several changes in a row, only after the last.
+fn refresh_later(app: AppHandle, conn: Connection, calendar: String, change: u64) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        if recent(|r| r.is_last(&conn.key(), &calendar, change)) && refresh(&conn, &calendar).await.is_ok() {
+            app.emit("calendar-changed", ()).ok();
+        }
+    });
+}
+
 fn calendar_info(conn: &str, id: &str) -> CmdResult<CalendarInfo> {
     with_store(|st| Ok(st.calendars()?.into_iter().find(|c| c.conn == conn && c.id == id)))
         .ok_or_else(|| "This calendar is not known yet: refresh the calendar".to_string())
@@ -326,6 +337,7 @@ fn calendar_info(conn: &str, id: &str) -> CmdResult<CalendarInfo> {
 /// and the old one deleted (two calls).
 #[tauri::command]
 pub async fn calendar_save_event(
+    app: AppHandle,
     conn: String,
     calendar: String,
     change: Change,
@@ -337,23 +349,36 @@ pub async fn calendar_save_event(
     if cal.read_only {
         return Err(format!("{} is read only", cal.name));
     }
-    let saved = with_api(&c, |api| {
+    let mut saved = with_api(&c, |api| {
         let (c, cal, change, input) = (c.clone(), cal.clone(), change.clone(), input.clone());
         async move { calendar::save_event(&c, &api, &cal, &change, &input).await }
     })
     .await
     .map_err(err)?;
-    // One event by itself is known as it was written; of a series, only the service knows.
-    let alone = change.series.is_none() && input.repeat.as_ref().is_none_or(|r| r.rule.is_empty());
-    recent(|r| {
-        r.changed(&conn, &calendar);
-        match (&saved, &change.id) {
-            (Some(e), _) if alone => r.wrote(&conn, &calendar, &e.id, Some(e.clone()), now()),
-            (_, Some(id)) => r.forget(&conn, &calendar, id),
-            _ => {}
+    let last = recent(|r| r.changed(&conn, &calendar));
+    // One event is known as it was written, and shown at once; of a series, only the
+    // service knows.
+    let one = change.scope == Scope::One && input.repeat.as_ref().is_none_or(|r| r.rule.is_empty());
+    let old = change.id.as_deref();
+    match saved.as_mut().filter(|_| one) {
+        Some(e) => {
+            if e.series.is_none() {
+                e.series = change.series.clone();
+            }
+            recent(|r| r.saved(old, e, now()));
+            with_store(|st| st.put_event(old, e));
         }
-    });
-    refresh(&c, &calendar).await.ok();
+        None => {
+            if let Some(id) = old {
+                recent(|r| r.forget(&conn, &calendar, id));
+            }
+            if let Some(series) = &change.series {
+                recent(|r| r.forget_series(series));
+            }
+            refresh(&c, &calendar).await.ok();
+        }
+    }
+    refresh_later(app, c, calendar, last);
     Ok(saved)
 }
 
@@ -369,6 +394,7 @@ pub async fn calendar_delete_event(conn: String, calendar: String, id: String) -
     .map_err(err)?;
     recent(|r| {
         r.changed(&conn, &calendar);
+        r.forget_series(&id);
         r.wrote(&conn, &calendar, &id, None, now());
     });
     refresh(&c, &calendar).await.ok();
@@ -399,7 +425,10 @@ pub async fn calendar_end_series(conn: String, calendar: String, id: String, rul
     })
     .await
     .map_err(err)?;
-    recent(|r| r.changed(&conn, &calendar));
+    recent(|r| {
+        r.changed(&conn, &calendar);
+        r.forget_series(&id);
+    });
     refresh(&c, &calendar).await.ok();
     Ok(())
 }
