@@ -220,7 +220,8 @@ function renderColumns() {
     const emptyKind = folderKind(col.folder);
     if (state.view && (emptyKind === "trash" || emptyKind === "junk")) {
       const empty = el("button", "head-btn danger", emptyKind === "trash" ? "Empty Trash" : "Empty Junk");
-      empty.addEventListener("click", () => emptyFolder(emptyKind));
+      empty.title = `Permanently delete every email in ${col.name}`;
+      empty.addEventListener("click", () => emptyFolder(col.folder));
       head.append(empty);
     }
     const cards = el("div", state.view ? "cards rows" : "cards");

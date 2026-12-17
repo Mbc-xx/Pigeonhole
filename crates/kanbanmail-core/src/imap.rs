@@ -747,7 +747,8 @@ fn folder_kind(name: &str, attrs: &[async_imap::types::NameAttribute<'_>], delim
     match leaf.as_str() {
         "sent" | "sent items" | "sent messages" | "sent mail" | "inviata" | "posta inviata" => "sent",
         "trash" | "deleted messages" | "deleted items" | "cestino" | "eliminati" | "posta eliminata" => "trash",
-        "junk" | "junk email" | "junk e-mail" | "spam" | "posta indesiderata" => "junk",
+        "junk" | "junk email" | "junk e-mail" | "junk-e-mail" | "junk mail" | "spam" | "spam mail" | "bulk mail"
+        | "indesiderata" | "posta indesiderata" => "junk",
         "drafts" | "bozze" => "drafts",
         "archive" | "archivio" => "archive",
         _ => "",
@@ -1478,28 +1479,53 @@ pub async fn set_seen_many(session: &mut Session, folder: &str, uids: &[u32], se
     Ok(())
 }
 
-/// Permanently deletes every email of the Trash or Junk folder.
-/// Returns the folder name and how many emails were deleted.
-pub async fn empty_folder(session: &mut Session, kind: &str) -> Result<(String, u32)> {
+/// How many emails are deleted at a time when a folder is emptied.
+const EMPTY_BATCH: u32 = 500;
+
+/// Permanently deletes every email of `folder`, which must be a Trash or Junk one: a
+/// mailbox can have several ("Junk" and "Spam"), and only the one named is touched.
+/// In batches, so that what a slow server manages in time stays done.
+/// Returns how many emails were deleted.
+pub async fn empty_folder(session: &mut Session, folder: &str) -> Result<u32> {
+    let names = session.list_all().await?;
+    let delim = names.iter().find_map(|n| n.delimiter()).unwrap_or(".").to_string();
+    let kind = names
+        .iter()
+        .find(|n| n.name() == folder)
+        .map(|n| folder_kind(n.name(), n.attributes(), &delim))
+        .ok_or_else(|| anyhow!("no folder {folder}"))?;
     anyhow::ensure!(kind == "trash" || kind == "junk", "only Trash and Junk can be emptied");
-    let folder = find_special_folder(session, kind)
-        .await?
-        .ok_or_else(|| anyhow!("no {kind} folder"))?;
-    let mailbox = session
-        .select(&folder)
-        .await
-        .with_context(|| format!("cannot open {folder}"))?;
-    if mailbox.exists == 0 {
-        return Ok((folder, 0));
+    let total = exists(session, folder).await?;
+    let (mut left, mut deleted) = (total, 0);
+    while deleted < total && left > 0 {
+        let _: Vec<_> = session
+            .store(
+                format!("1:{}", EMPTY_BATCH.min(total - deleted).min(left)),
+                "+FLAGS.SILENT (\\Deleted)",
+            )
+            .await
+            .context("marking emails as deleted failed")?
+            .try_collect()
+            .await
+            .context("marking emails as deleted failed")?;
+        let _: Vec<_> = session
+            .expunge()
+            .await
+            .context("EXPUNGE failed")?
+            .try_collect()
+            .await
+            .context("EXPUNGE failed")?;
+        let now = exists(session, folder).await?;
+        anyhow::ensure!(now < left, "the server kept {now} emails in {folder}");
+        deleted += left - now;
+        left = now;
     }
-    let _: Vec<_> = session
-        .store("1:*", "+FLAGS.SILENT (\\Deleted)")
-        .await
-        .context("marking emails as deleted failed")?
-        .try_collect()
-        .await?;
-    let _: Vec<_> = session.expunge().await.context("EXPUNGE failed")?.try_collect().await?;
-    Ok((folder, mailbox.exists))
+    Ok(deleted)
+}
+
+async fn exists(session: &mut Session, folder: &str) -> Result<u32> {
+    let mailbox = session.select(folder).await;
+    Ok(mailbox.with_context(|| format!("cannot open {folder}"))?.exists)
 }
 
 #[cfg(test)]

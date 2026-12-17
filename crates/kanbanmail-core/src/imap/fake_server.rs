@@ -45,6 +45,8 @@ pub struct Mailbox {
     pub log: Vec<String>,
     /// Storage used and allowed, in units of 1024 bytes (with the QUOTA capability).
     pub quota: (u64, u64),
+    /// Answers OK to EXPUNGE without deleting anything.
+    pub keeps_all: bool,
 }
 
 impl Mailbox {
@@ -67,6 +69,7 @@ impl Mailbox {
             folders,
             log: Vec::new(),
             quota: (0, 0),
+            keeps_all: false,
         }
     }
 
@@ -359,6 +362,19 @@ fn answer(mailbox: &mut Mailbox, selected: &mut Option<String>, tag: &str, comma
             }
             out.extend(ok("done"));
         }
+        Some("STORE") => {
+            // Only adding flags is understood.
+            let folder = mailbox.folders.get_mut(selected.as_ref().unwrap()).unwrap();
+            let wanted = set(&args[1], folder.mails.len() as u32);
+            let flags = args[3].trim_matches(|c| c == '(' || c == ')');
+            for (i, mail) in folder.mails.iter_mut().enumerate() {
+                if wanted.contains(&(i as u32 + 1)) {
+                    mail.flags.extend(flags.split_whitespace().map(String::from));
+                }
+            }
+            out.extend(ok("done"));
+        }
+        Some("EXPUNGE") if mailbox.keeps_all => out.extend(ok("done")),
         Some("EXPUNGE") => {
             let folder = mailbox.folders.get_mut(selected.as_ref().unwrap()).unwrap();
             out.extend(expunge(folder, |m| m.flags.contains("\\Deleted")));

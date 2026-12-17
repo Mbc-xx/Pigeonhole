@@ -358,15 +358,16 @@ $("invite-add").addEventListener("click", async () => {
 
 // ---------- spam and emptying ----------
 
-async function emptyFolder(kind) {
-  const name = kind === "trash" ? "Trash" : "Junk";
+/// `folder` is the one on the screen: an account can have both "Junk" and "Spam".
+async function emptyFolder(folder) {
+  const name = state.folders.find((f) => f.name === folder)?.label || folder;
   const choice = await ask(`Permanently delete every email in ${name}? This cannot be undone.`, [
     { label: "Cancel", value: null },
     { label: `Empty ${name}`, value: "yes", kind: "danger" },
   ]);
   if (choice !== "yes") return;
   try {
-    const n = await invoke("empty_folder", { kind });
+    const n = await invoke("empty_folder", { folder });
     toast(`${n} email${n === 1 ? "" : "s"} deleted permanently`, "info");
   } catch (e) {
     toast(`Could not empty ${name}: ${e}`);

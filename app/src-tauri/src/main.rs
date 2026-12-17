@@ -2703,12 +2703,12 @@ async fn set_seen_many(
     Ok(())
 }
 
-/// Permanently deletes everything in Trash (`kind` = "trash") or Junk ("junk").
+/// Permanently deletes everything in a Trash or Junk folder: the one on the screen.
 /// Returns how many emails were deleted.
 #[tauri::command]
-async fn empty_folder(kind: String, state: State<'_, AppState>) -> CmdResult<u32> {
+async fn empty_folder(folder: String, state: State<'_, AppState>) -> CmdResult<u32> {
     let mut inner = state.inner.lock().await;
-    let (folder, count) = with_retry!(inner, |s, _caps| imap::empty_folder(s, &kind))?;
+    let count = with_retry!(inner, |s, _caps| imap::empty_folder(s, &folder))?;
     inner.caches.remove(&folder);
     state.with_store(|st| st.clear_folder(&folder));
     Ok(count)

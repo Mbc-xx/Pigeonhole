@@ -330,3 +330,38 @@ async fn unread_emails_are_read_from_their_headers_and_judged_one_by_one() {
     assert_eq!(newest.len(), 1, "at most as many as asked");
     assert_eq!(newest[0].subject, "From Anna", "the newest ones");
 }
+
+fn with_two_junks(in_spam: usize) -> Mailbox {
+    let mut mb = Mailbox::new(ALL, &["INBOX", "Junk", "Spam"]);
+    mb.deliver("INBOX", &email("Kept", "i@x", ""), &[], 1);
+    mb.deliver("Junk", &email("Other", "j@x", ""), &[], 1);
+    for i in 0..in_spam {
+        mb.deliver("Spam", &email(&format!("Spam {i}"), &format!("{i}@x"), ""), &[], 1);
+    }
+    mb
+}
+
+#[tokio::test]
+async fn emptying_touches_only_the_folder_named_however_full() {
+    let (server, mut s) = start(with_two_junks(1203)).await;
+    assert_eq!(empty_folder(&mut s, "Spam").await.unwrap(), 1203);
+    {
+        let mb = server.lock().unwrap();
+        assert!(mb.subjects("Spam").is_empty());
+        assert_eq!(mb.subjects("Junk"), ["Other"]);
+        assert_eq!(mb.count("STORE"), 3, "in batches");
+    }
+    assert_eq!(empty_folder(&mut s, "Spam").await.unwrap(), 0);
+    // Never a folder of real emails.
+    assert!(empty_folder(&mut s, "INBOX").await.is_err());
+    assert_eq!(server.lock().unwrap().subjects("INBOX"), ["Kept"]);
+}
+
+#[tokio::test]
+async fn emptying_says_so_when_the_server_keeps_the_emails() {
+    let mut mb = with_two_junks(2);
+    mb.keeps_all = true;
+    let (_server, mut s) = start(mb).await;
+    let e = empty_folder(&mut s, "Spam").await.unwrap_err().to_string();
+    assert!(e.contains("kept 2 emails"), "{e}");
+}
