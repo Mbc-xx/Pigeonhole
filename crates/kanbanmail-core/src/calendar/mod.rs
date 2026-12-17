@@ -797,6 +797,21 @@ impl CalendarStore {
             .collect())
     }
 
+    /// Keeps one event as it was just written, in place of itself and of `old`.
+    pub fn put_event(&mut self, old: Option<&str>, e: &Event) -> Result<()> {
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "DELETE FROM events WHERE conn = ?1 AND calendar = ?2 AND id = ?3",
+            params![e.conn, e.calendar, old.unwrap_or(&e.id)],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO events (conn, calendar, id, start, end, uid, event) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![e.conn, e.calendar, e.id, e.start, e.end, e.ical_uid, serde_json::to_string(e)?],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// The events with this invitation UID, in any calendar.
     pub fn by_uid(&self, uid: &str) -> Result<Vec<Event>> {
         let mut q = self
@@ -1139,6 +1154,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_occurrence_moved_on_microsoft_is_known_from_the_answer() {
+        let answer = serde_json::json!({
+            "id": "exception", "seriesMasterId": "s", "subject": "Sync",
+            "start": {"dateTime": "2026-12-16T09:00:00.0000000", "timeZone": "UTC"},
+            "end": {"dateTime": "2026-12-16T09:30:00.0000000", "timeZone": "UTC"}
+        });
+        let (base, server) = fake_with_bodies(vec![(200, answer)]).await;
+        let api = Api::new(&base, "tok", "me@example.com").unwrap();
+        let (conn, cal) = a_calendar(Provider::Microsoft);
+        let change = Change {
+            id: Some("occurrence".into()),
+            series: Some("s".into()),
+            ..Default::default()
+        };
+        let input = EventInput {
+            repeat: None,
+            ..the_new_times()
+        };
+        let e = save_event(&conn, &api, &cal, &change, &input).await.unwrap().unwrap();
+        assert_eq!((e.id.as_str(), e.series.as_deref()), ("exception", Some("s")));
+        assert_eq!(e.start, time::parse_moment("2026-12-16T09:00:00Z").unwrap());
+        assert_eq!(server.await.unwrap()[0].0, "PATCH /me/events/occurrence");
+    }
+
+    #[tokio::test]
+    async fn times_answered_on_another_clock_are_read_again_in_utc() {
+        let at = |start: &str, end: &str, zone: &str| {
+            serde_json::json!({
+                "id": "e", "subject": "Sync",
+                "start": {"dateTime": start, "timeZone": zone},
+                "end": {"dateTime": end, "timeZone": zone}
+            })
+        };
+        let local = || {
+            at(
+                "2026-12-16T10:00:00.0000000",
+                "2026-12-16T10:30:00.0000000",
+                "W. Europe Standard Time",
+            )
+        };
+        let utc = || at("2026-12-16T09:00:00.0000000", "2026-12-16T09:30:00.0000000", "UTC");
+        let (conn, cal) = a_calendar(Provider::Microsoft);
+        let input = EventInput {
+            repeat: None,
+            ..the_new_times()
+        };
+        for id in [Some("e".to_string()), None] {
+            let (base, server) = fake_with_bodies(vec![(200, local()), (200, utc())]).await;
+            let api = Api::new(&base, "tok", "me@example.com").unwrap();
+            let change = Change {
+                id,
+                ..Default::default()
+            };
+            let e = save_event(&conn, &api, &cal, &change, &input).await.unwrap().unwrap();
+            // 10:00 in Rome, not 11:00.
+            assert_eq!(e.start, time::parse_moment("2026-12-16T09:00:00Z").unwrap());
+            assert_eq!(server.await.unwrap()[1].0, "GET /me/events/e");
+        }
+        // Not readable: saved all the same, its times left to the next list.
+        let (base, _server) = fake_with_bodies(vec![(200, local()), (500, serde_json::json!({}))]).await;
+        let api = Api::new(&base, "tok", "me@example.com").unwrap();
+        let change = Change {
+            id: Some("e".into()),
+            ..Default::default()
+        };
+        assert!(save_event(&conn, &api, &cal, &change, &input).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
     async fn refused_tokens_and_refusals_read_apart() {
         let (base, server) = fake_service(vec![
             (401, "{}".into()),
@@ -1182,6 +1266,21 @@ mod tests {
         assert_eq!(ids, ["c", "b"], "a is gone, b was outside the span");
         assert_eq!(s.synced("c", "cal").unwrap(), Some((0, 100, 2)));
         assert_eq!(s.by_uid("u2").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_event_just_written_takes_the_place_of_the_old_one() {
+        let mut s = CalendarStore::in_memory().unwrap();
+        s.set_events("c", "cal", 0, 100, &[ev("a", 10, 20, "u1"), ev("b", 30, 40, "u2")], 1)
+            .unwrap();
+        let moved = Event {
+            conn: "c".into(),
+            calendar: "cal".into(),
+            ..ev("a2", 50, 60, "u1")
+        };
+        s.put_event(Some("a"), &moved).unwrap();
+        let ids: Vec<String> = s.events(0, 1000).unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["b", "a2"]);
     }
 
     #[test]

@@ -159,10 +159,11 @@
   };
   /// Tasks left behind move to today in the calendar itself, so that the phone shows
   /// them too. Only after reading the calendar: one ticked elsewhere stays where it is.
+  let lateSaid = "";
   async function moveLateTasks() {
     const cal = taskCal();
     if (!cal || C.errors.some((x) => !x.conn || (x.conn === cal.conn && (!x.calendar || x.calendar === cal.id)))) return;
-    if (!$("cal-peek").hidden || dialogOpen() || document.querySelector(".task-new")) return; // at the next reading
+    if (!$("cal-peek").hidden || dialogOpen() || document.querySelector(".task-new") || document.body.classList.contains("cal-holding")) return; // at the next reading
     const late = C.events.filter((e) => isTask(e) && !taskDone(e) && e.e <= today());
     let moved = 0;
     for (const e of late) {
@@ -173,8 +174,12 @@
         await saveChange(e, t, "one", inputOf(e, t));
         setPlanned(e.id, first);
         moved++;
-      } catch (_) {
-        // It still shows on today; the next reading tries again.
+        lateSaid = "";
+      } catch (err) {
+        // It still shows on today; the next reading tries again. Said once, not every time.
+        const why = saveProblem(err, cal, `move “${taskText(e)}” to today`);
+        if (why !== lateSaid && !isOfflineError(err)) toast(why);
+        lateSaid = why;
       }
     }
     if (!moved) return;
@@ -249,18 +254,28 @@
     } finally {
       C.syncing = false;
     }
-    if (isOpen()) {
-      renderCalList();
-      // Not under the hands of who is looking at an event or dragging one.
-      if ($("cal-peek").hidden && !dialogOpen() && !document.querySelector("#cal-main .dragging, #cal-main .draft, .task-new")) renderMain();
-      else C.stale = true;
-    }
+    showRead();
     paintSyncState();
     checkReminders();
     // Without a connection, again soon rather than at the next regular reading.
     retrySoon();
     await inTurn(moveLateTasks);
   }
+
+  /// What was just read goes on the screen, but not under the hands of who is looking
+  /// at an event or dragging one.
+  function showRead() {
+    if (!isOpen()) return;
+    renderCalList();
+    if ($("cal-peek").hidden && !dialogOpen() && !document.body.classList.contains("cal-holding") && !document.querySelector("#cal-main .dragging, #cal-main .draft, .task-new")) renderMain();
+    else C.stale = true;
+  }
+  // A calendar was read again some seconds after a change made here.
+  listen("calendar-changed", async () => {
+    if (C.writing || C.syncing) return; // they read it again themselves
+    await loadCached().catch(() => {});
+    showRead();
+  });
 
   let retryTimer = null;
   function retrySoon() {
@@ -510,7 +525,7 @@
       if (sameDay(d, today())) b.classList.add("today");
       b.title = fmt(d, { weekday: "long", day: "numeric", month: "long" });
       b.onclick = () => go(d);
-      grid.append(b);
+      grid.append(dropOn(b, d));
     }
     box.replaceChildren(head, grid);
   }
@@ -1078,7 +1093,65 @@
     t.title = taskText(e);
     t.onclick = () => openPeek(e, t);
     r.append(taskBox(e), t);
-    return r;
+    return carry(r, e);
+  }
+  /// A place that takes a task dropped on it: its day.
+  const dropOn = (node, day) => ((node.dataset.drop = dayKey(day)), node);
+  /// A task can be carried to another day: in the week, the month, the agenda, the
+  /// column beside them or the small month. One still to do does not go back in time.
+  function carry(node, e) {
+    if (calOf(e)?.read_only) return node;
+    node.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || ev.ctrlKey) return;
+      ev.stopPropagation();
+      let ghost = null;
+      let day = null;
+      const mark = (key) => {
+        for (const n of document.querySelectorAll(".drop-here")) n.classList.remove("drop-here");
+        if (key) for (const n of document.querySelectorAll(`[data-drop="${key}"]`)) n.classList.add("drop-here");
+      };
+      const move = (m) => {
+        if (!ghost) {
+          if (Math.hypot(m.clientX - ev.clientX, m.clientY - ev.clientY) < 5) return;
+          closePeek();
+          ghost = el("div", "task-ghost", taskText(e));
+          ghost.style.setProperty("--cal", colorOf(calOf(e)));
+          document.body.append(ghost);
+          node.classList.add("dragging");
+        }
+        ghost.style.transform = `translate(${m.clientX + 10}px, ${m.clientY + 8}px)`;
+        const key = document.elementFromPoint(m.clientX, m.clientY)?.closest("[data-drop]")?.dataset.drop;
+        day = key && (taskDone(e) || fromKey(key) >= today()) ? fromKey(key) : null;
+        ghost.classList.toggle("nowhere", !day);
+        mark(day && key);
+      };
+      const drop = () => {
+        removeEventListener("pointermove", move);
+        removeEventListener("pointerup", up);
+        ghost?.remove();
+        node.classList.remove("dragging");
+        mark(null);
+        if (C.stale) setTimeout(() => ((C.stale = false), renderMain()));
+      };
+      const up = () => {
+        drop();
+        if (!ghost) return;
+        // The click that ends a drag opens nothing.
+        const still = (c) => (c.stopPropagation(), c.preventDefault());
+        addEventListener("click", still, true);
+        setTimeout(() => removeEventListener("click", still, true));
+        // The list may have been read again meanwhile.
+        const now = C.events.find((x) => x.id === e.id && x.conn === e.conn) || e;
+        const from = taskDay(now);
+        if (!day || sameDay(day, from)) return;
+        putOff(now, day);
+        toast(`Moved to ${fmt(day, { weekday: "short", day: "numeric", month: "short" })}`, "info", { label: "Undo", run: () => putOff(C.events.find((x) => x.id === e.id && x.conn === e.conn) || now, from) });
+      };
+      holdPointer(drop);
+      addEventListener("pointermove", move);
+      addEventListener("pointerup", up);
+    });
+    return node;
   }
   /// A task's title from what was typed: to do, unless it starts with another mark.
   /// "x " can also be the first word of a new one: only an edit skips a task.
@@ -1126,10 +1199,13 @@
       from = to;
       if (!here.length && name !== "Today") continue;
       const h = el("h3", null, name);
+      const day = { Today: today(), Tomorrow: tomorrow, "Next week": monday }[name];
+      if (day) dropOn(h, day);
       if (here.length) h.append(el("span", "n", String(here.length)));
       list.append(h);
       if (name === "Today") list.append(addTaskField(today()));
-      list.append(...here.map((e) => taskRow(e, name !== "Today" && name !== "Tomorrow")));
+      const near = name === "Today" || name === "Tomorrow";
+      list.append(...here.map((e) => (near ? dropOn(taskRow(e), day) : taskRow(e, true))));
     }
     if (done.length) {
       const b = el("button", "tl-done" + (doneOpen ? " open" : ""), `Done · ${done.length}`);
@@ -1299,7 +1375,7 @@
     const heads = el("div", "tg-heads");
     heads.append(el("div"));
     for (const d of dates) {
-      const h = el("div", "tg-head");
+      const h = dropOn(el("div", "tg-head"), d);
       if (sameDay(d, now)) h.classList.add("today");
       if (!(C.settings?.work_days || [1, 2, 3, 4, 5]).includes(isoDay(d))) h.classList.add("weekend");
       h.append(el("span", "dow", fmt(d, { weekday: "short" })), el("span", "num", String(d.getDate())));
@@ -1376,7 +1452,7 @@
     }
     tasks.append(tasksLbl);
     for (const [i, d] of dates.entries()) {
-      const cell = el("div", "cell" + (sameDay(d, now) ? " today" : ""));
+      const cell = dropOn(el("div", "cell" + (sameDay(d, now) ? " today" : "")), d);
       const shown = tasksOpen ? tasksOf[i] : tasksOf[i].slice(0, TASKS_FOLDED);
       cell.append(...shown.map((e) => taskRow(e)));
       const rest = tasksOf[i].slice(shown.length);
@@ -1413,7 +1489,7 @@
     }
     body.append(hours);
     dates.forEach((d) => {
-      const col = el("div", "tg-col");
+      const col = dropOn(el("div", "tg-col"), d);
       if (!(C.settings?.work_days || [1, 2, 3, 4, 5]).includes(isoDay(d))) col.classList.add("weekend");
       const offA = el("div", "off");
       offA.style.cssText = `top:0;height:${sc.y(workFrom)}px`;
@@ -1475,6 +1551,20 @@
   const snap = (min) => Math.round(min / 15) * 15;
   const yToMin = (col, y) => Math.max(0, Math.min(24 * 60, snap(scale.min(y - col.getBoundingClientRect().top))));
 
+  /// While the mouse holds an event or draws a time no text is selected: a selection
+  /// would take the pointer away from it. `cancel` runs if the system ends the drag.
+  function holdPointer(cancel) {
+    const root = document.body.classList;
+    getSelection()?.removeAllRanges();
+    root.add("cal-holding");
+    const off = (ev) => {
+      for (const t of ["pointerup", "pointercancel", "blur"]) removeEventListener(t, off);
+      root.remove("cal-holding");
+      if (ev.type !== "pointerup") cancel();
+    };
+    for (const t of ["pointerup", "pointercancel", "blur"]) addEventListener(t, off);
+  }
+
   // Dragging on an empty part of a day: the new event's time.
   function startCreate(ev, col, day) {
     if (ev.button !== 0) return;
@@ -1498,9 +1588,13 @@
       b = y === a ? a + 30 : y >= a ? Math.max(y, a + 15) : y;
       paint();
     };
-    const up = () => {
+    const drop = () => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
+    };
+    holdPointer(() => (drop(), box.remove()));
+    const up = () => {
+      drop();
       const [s, e] = [Math.min(a, b), Math.max(a, b)];
       openEditor(null, { s: new Date(+day + s * 60000), e: new Date(+day + e * 60000) }, () => box.remove());
     };
@@ -1552,9 +1646,13 @@
       const h = box.querySelector(".h span");
       if (h) h.textContent = `${hm(to.s)} – ${hm(to.e)}`;
     };
-    const up = () => {
+    const drop = () => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
+    };
+    holdPointer(() => (drop(), moved && redraw()));
+    const up = () => {
+      drop();
       if (!moved) return openPeek(e, box);
       if (!to || (+to.s === +e.s && +to.e === +e.e)) return redraw();
       const before = { s: e.s, e: e.e };
@@ -1654,7 +1752,7 @@
     const grid = el("div", "mg" + (month === null ? " weeks" : ""));
     const list = visible();
     for (const [i, d] of dates.entries()) {
-      const cell = el("div", "mg-day");
+      const cell = dropOn(el("div", "mg-day"), d);
       if (i % cols === 0) cell.classList.add("first");
       if (month !== null && d.getMonth() !== month) cell.classList.add("out");
       if (month === null && d.getDate() === 1) cell.append(el("span", "mg-month", fmt(d, { month: "short" })));
@@ -1665,7 +1763,7 @@
         const p = tag(el("div", evClass(e, "mg-pill")), e);
         p.style.setProperty("--cal", colorOf(calOf(e)));
         p.append(isTask(e) ? taskBox(e) : el("span", "dot"));
-        if (isTask(e)) p.classList.add("task", ...(taskDone(e) ? ["done"] : []));
+        if (isTask(e)) p.classList.add("task", ...(taskDone(e) ? ["done"] : [])), carry(p, e);
         if (!e.all_day) p.append(el("span", "h", hm(e.s)));
         p.append(isTask(e) ? taskWords(e) : el("span", "tx", e.title));
         p.onclick = (ev) => {
@@ -1714,7 +1812,7 @@
       const d = addDays(a, i);
       const items = onDay(list, d).sort(dayOrder);
       if (!items.length) continue;
-      const row = el("div", "ag-day");
+      const row = dropOn(el("div", "ag-day"), d);
       const isToday = sameDay(d, today());
       const date = el("div", "ag-date" + (isToday ? " today" : ""), fmt(d, { weekday: "long" }));
       date.append(el("span", "muted", fmt(d, { day: "numeric", month: "long" }) + (isToday ? " · today" : "")));
@@ -1724,7 +1822,7 @@
         r.style.setProperty("--cal", colorOf(calOf(e)));
         const info = el("div");
         info.append(isTask(e) ? taskWords(e) : el("div", "tx", e.title));
-        if (isTask(e)) r.classList.add("task", ...(taskDone(e) ? ["done"] : []));
+        if (isTask(e)) r.classList.add("task", ...(taskDone(e) ? ["done"] : [])), carry(r, e);
         if (e.location) info.append(el("div", "where", e.location));
         r.append(el("span", "h", isTask(e) ? taskSince(e) || "Task" : e.all_day ? "All day" : `${hm(e.s)} – ${hm(e.e)}`), isTask(e) ? taskBox(e) : el("span", "dot"), info);
         if (e.meet_url) {
@@ -3196,9 +3294,13 @@
       [a, b] = y >= a0 ? [a0, Math.max(y, a0 + 15)] : [y, a0 + 15];
       paint();
     };
-    const up = () => {
+    const drop = () => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
+    };
+    holdPointer(() => (drop(), ghost.remove()));
+    const up = () => {
+      drop();
       pickMenu(ghost, day, a, b);
     };
     addEventListener("pointermove", move);
