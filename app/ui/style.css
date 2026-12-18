@@ -1754,6 +1754,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* The panel takes at most 40% of the window, so the email and its Send button stay in view. */
 .composer.with-avail { --avail-w: clamp(280px, 40vw, 400px); width: min(1320px, 100%); padding-right: var(--avail-w); }
 .composer .avail { position: absolute; top: 0; right: 0; bottom: 0; }
+/* Beside an email being read, the same panel */
+.reader.with-avail { --avail-w: clamp(280px, 36vw, 380px); position: relative; width: min(1280px, 100%); height: min(780px, 100%); padding-right: var(--avail-w); }
+.reader.in-pane.with-avail { --avail-w: clamp(240px, 32vw, 340px); width: 100%; height: 100%; }
+.reader .avail { position: absolute; top: 0; right: 0; bottom: 0; }
+.reader.in-pane .avail { border-radius: 0 10px 10px 0; }
 #composer.minimized .composer.with-avail { padding-right: 0; }
 .avail { width: var(--avail-w, 400px); border-radius: 0 var(--r-xl) var(--r-xl) 0; flex-shrink: 0; border-left: var(--hairline) solid var(--edge); display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--panel) 45%, var(--card)); animation: avail-in .2s cubic-bezier(.2, .8, .2, 1); }
 @keyframes avail-in { from { opacity: 0; transform: translateX(16px); } }
