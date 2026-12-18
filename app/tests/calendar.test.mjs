@@ -122,6 +122,7 @@ test("the calendar beside the email shows my events and the maybes, never the ot
   await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
   app.$("compose").click();
   await wait(20);
+  assert.equal(app.$("avail").hidden, true);
   app.$("avail-toggle").click();
   await app.until(() => app.$("avail-days").querySelector(".ad"), "the days ahead");
   const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
@@ -144,6 +145,58 @@ test("the calendar beside the email shows my events and the maybes, never the ot
   app.$("avail-insert").click();
   await wait(20);
   assert.match(app.$("compose-body").value, /I'm free at these times \(.+ time\):\n• .+, 11:00–12:00/);
+});
+
+test("the free times open beside any email, without answering, and go in a reply or the quick reply", async () => {
+  const day = nextWorkday();
+  const c = card(1, { from_address: "client@acme.example", date: 1_000_000 });
+  const read_message = () => ({
+    from: "Client", reply_address: "client@acme.example", to: "me@studio.example", all_recipients: ["me@studio.example"], cc: "", bcc: "",
+    message_id: "<m1@example.com>", in_reply_to: null, references: [], subject: "Next meeting", date: c.date,
+    text: "When are you free?", html: null, has_remote_content: false, invite: null, attachments: [],
+  });
+  const app = await openApp({ data: { INBOX: [c] }, handlers: { ...fakeCalendar(day), read_message, load_thread: () => [{ folder: "INBOX", card: c }] } });
+  await app.until(() => !app.$("nav-calendar").hidden, "the Calendar entry");
+  await app.run(`openReader("INBOX", ${JSON.stringify(c)})`);
+  await wait(30);
+  assert.equal(app.$("reader-avail").hidden, false, "on every email");
+  app.$("reader-avail").click();
+  await app.until(() => app.$("avail-days").querySelector(".ad"), "the days ahead");
+  assert.equal(app.$("composer").hidden, true, "nothing written yet");
+  assert.ok(app.$("reader-article").classList.contains("with-avail"));
+  assert.equal(app.$("reader-avail").getAttribute("aria-pressed"), "true");
+  const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  const pick = async () => {
+    app.run(`(() => {
+      const col = document.querySelector('#avail-days .ad[data-day="${key}"] .tg-col');
+      col.getBoundingClientRect = () => ({ left: 0, width: 300, top: 0, height: 1000, right: 300, bottom: 1000 });
+      col.dispatchEvent(new MouseEvent("pointerdown", { clientY: 152, button: 0, bubbles: true }));
+      window.dispatchEvent(new MouseEvent("pointerup", { clientY: 152 }));
+    })()`);
+    await wait(10);
+    app.run(`document.querySelector(".avail-menu .am-item").click()`);
+    await wait(10);
+  };
+  await pick();
+  assert.equal(app.$("avail-insert").textContent, "Reply with it");
+  // In the quick reply, when it is open.
+  app.$("reader-quick").click();
+  await wait(20);
+  assert.equal(app.$("avail-insert").textContent, "Put it in the reply");
+  app.$("quick-reply-text").value = "Hello,";
+  app.$("avail-insert").click();
+  await wait(20);
+  assert.match(app.$("quick-reply-text").value, /^Hello,\n\nI'm free at these times .+\n• .+, 11:00–12:00/);
+  assert.equal(app.$("composer").hidden, true);
+  // Otherwise a reply opens with them, the panel beside it.
+  app.$("quick-reply-text").value = "";
+  app.$("quick-reply").hidden = true;
+  await pick();
+  app.$("avail-insert").click();
+  await app.until(() => !app.$("composer").hidden && /11:00–12:00/.test(app.$("compose-body").value), "the reply with the times");
+  assert.match(app.$("compose-body").value, /^I'm free at these times/);
+  assert.ok(app.$("compose-form").classList.contains("with-avail"));
+  assert.ok(!app.$("reader-article").classList.contains("with-avail"));
 });
 
 test("an event at odd minutes, such as 10:00–10:25, can be saved", async () => {
@@ -254,7 +307,11 @@ test("with the lane chosen, in the day someone else's events beside yours keep t
   await wait(20);
   app.run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }))`);
   await wait(20);
-  await app.until(() => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].some((b) => b.textContent.includes("Call the printer"))`) || (app.$("cal-next").click(), false), "the day");
+  // Straight to that day, from the small month: stepping could go past it while it loads.
+  const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  app.run(`document.querySelector('#mini-month [data-drop="${key}"]') || document.querySelector('#mini-month .mini-head button:last-child').click()`);
+  app.run(`document.querySelector('#mini-month [data-drop="${key}"]').click()`);
+  await app.until(() => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].some((b) => b.textContent.includes("Call the printer"))`), "the day");
   const left = (t) => app.get(`[...document.querySelectorAll("#cal-main .tg-col .ev")].find((b) => b.textContent.includes(${JSON.stringify(t)})).style.left`);
   assert.match(left("Release check"), /0\.7/, "the lane at the right");
   assert.ok(!app.get(`!!document.querySelector("#cal-main .ev.fold")`), "not folded");

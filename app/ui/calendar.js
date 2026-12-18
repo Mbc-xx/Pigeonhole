@@ -210,7 +210,7 @@
       local.set("cal-weekends", "");
     }
     $("nav-calendar").hidden = !C.providers.length && !connected();
-    $("quick-reply-avail").hidden = !connected();
+    $("quick-reply-avail").hidden = $("reader-avail").hidden = !connected();
   }
 
   function windowFor(range) {
@@ -3015,12 +3015,21 @@
   function countedDefault() {
     return new Set(C.calendars.filter((c) => !pref(c).not_busy && (!c.read_only || pref(c).rule)).map(keyOf));
   }
-  async function showAvail(on) {
+  /// The panel sits beside the email being written, or beside the one being read
+  /// (`inReader`): there it shows the days without answering, and offers the times
+  /// in the quick reply or in a new reply.
+  const availInReader = () => $("avail").parentElement === $("reader-article");
+  async function showAvail(on, inReader = false) {
+    const host = $(inReader ? "reader-article" : "compose-form");
+    if (on && $("avail").parentElement !== host) host.append($("avail"));
     $("avail").hidden = !on;
-    $("compose-form").classList.toggle("with-avail", on);
-    $("avail-toggle").setAttribute("aria-pressed", String(on));
-    local.set("avail-open", on ? "1" : "");
-    if (!on) return;
+    $("compose-form").classList.toggle("with-avail", on && !inReader);
+    $("reader-article").classList.toggle("with-avail", on && inReader);
+    $("avail-toggle").setAttribute("aria-pressed", String(on && !inReader));
+    $("reader-avail").setAttribute("aria-pressed", String(on && inReader));
+    $("quick-reply-avail").setAttribute("aria-pressed", String(on && inReader));
+    if (!inReader) local.set("avail-open", on ? "1" : "");
+    if (!on) return closeAvailMenu();
     if (!C.settings) await loadSettings().catch(() => {});
     if (!connected()) return renderAvailEmpty();
     if (!C.loaded) await loadCached().catch(() => {});
@@ -3032,6 +3041,7 @@
     if (Date.now() - C.lastSync > 5 * 60 * 1000) sync().then(() => !$("avail").hidden && renderAvail());
   }
   const toggleAvail = () => showAvail($("avail").hidden);
+  const toggleReaderAvail = () => showAvail(!availInReader() || $("avail").hidden, true);
 
   function renderAvailEmpty() {
     const box = $("avail-days");
@@ -3388,7 +3398,8 @@
     const n = avail.picked.length;
     $("avail-tray-label").textContent = n ? `${n} time${n === 1 ? "" : "s"} offered` : "Drag on a free part of a day to offer it or make an event (the right edge of a day takes busy times too)";
     $("avail-insert").disabled = !n;
-    $("avail-insert").textContent = n ? `Put ${n === 1 ? "it" : "them"} in the email` : "Put in the email";
+    const where = !availInReader() ? "the email" : $("quick-reply").hidden ? null : "the reply";
+    $("avail-insert").textContent = !where ? (n ? `Reply with ${n === 1 ? "it" : "them"}` : "Reply with them") : n ? `Put ${n === 1 ? "it" : "them"} in ${where}` : `Put in ${where}`;
     $("avail-hold").disabled = !defaultCal();
   }
 
@@ -3561,11 +3572,22 @@
 
   async function insertAvail() {
     const picked = [...avail.picked].sort();
+    // Beside an email being read: in the quick reply when it is open, else in a new reply.
+    if (availInReader() && $("quick-reply").hidden) {
+      avail.carry = picked;
+      $("reader-reply").click();
+      return;
+    }
     const lines = picked.map((k) => {
       const p = pickOf(k);
       return `• ${fmt(p.day, { weekday: "long", day: "numeric", month: "long" })}, ${minText(p.a)}–${minText(p.b)}`;
     });
-    putInEmail(`I'm free at these times (${zoneName()} time):\n${lines.join("\n")}\n\nLet me know which one works for you.\n`);
+    const text = `I'm free at these times (${zoneName()} time):\n${lines.join("\n")}\n\nLet me know which one works for you.\n`;
+    if (availInReader()) {
+      const q = $("quick-reply-text");
+      insertText(q, (q.value.trim() ? "\n\n" : "") + text);
+      q.focus();
+    } else putInEmail(text);
     const hold = $("avail-hold").checked;
     avail.picked = [];
     renderAvail();
@@ -3983,12 +4005,9 @@
 
   $("avail-toggle").onclick = toggleAvail;
   // From the quick reply under an email: on to the full editor, with the free times open.
-  function availFromQuickReply() {
-    $("quick-reply-open").click();
-    showAvail(true);
-  }
-  $("quick-reply-avail").onclick = availFromQuickReply;
-  $("avail-hide").onclick = () => showAvail(false);
+  $("quick-reply-avail").onclick = () => showAvail(true, true);
+  $("reader-avail").onclick = toggleReaderAvail;
+  $("avail-hide").onclick = () => showAvail(false, availInReader());
   $("avail-more").onclick = () => {
     $("avail-settings").hidden = !$("avail-settings").hidden;
     renderAvail();
@@ -4009,12 +4028,20 @@
   $("avail-today").onclick = () => ($("avail-days").scrollTop = 0);
 
   // The composer opens with the panel as it was left; a new email starts with no times picked.
+  // Times picked beside an email being read go with its reply.
   new MutationObserver(() => {
     if ($("composer").hidden) return;
-    avail.picked = [];
-    if (local.get("avail-open") === "1" && $("avail").hidden) showAvail(true);
+    const carry = avail.carry;
+    avail.carry = null;
+    avail.picked = carry || [];
+    if (carry) showAvail(true).then(insertAvail);
+    else if (local.get("avail-open") === "1" && ($("avail").hidden || availInReader())) showAvail(true);
+    else if (availInReader()) showAvail(false, true);
     else if (!$("avail").hidden) renderAvail();
   }).observe($("composer"), { attributes: true, attributeFilter: ["hidden"] });
+  // Closing the email closes the panel beside it; the quick reply changes its button.
+  new MutationObserver(() => $("reader").hidden && availInReader() && !$("avail").hidden && showAvail(false, true)).observe($("reader"), { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(() => availInReader() && !$("avail").hidden && renderAvail()).observe($("quick-reply"), { attributes: true, attributeFilter: ["hidden"] });
 
   // Invitations: "Add to calendar" puts it in a connected calendar when there is one.
   $("invite-add").addEventListener(
@@ -4056,10 +4083,10 @@
   document.addEventListener(
     "keydown",
     (ev) => {
-      if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === "a" && (!$("composer").hidden || !$("quick-reply").hidden)) {
+      if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === "a" && (!$("composer").hidden || (!$("reader").hidden && connected()))) {
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        return $("composer").hidden ? availFromQuickReply() : toggleAvail();
+        return $("composer").hidden ? toggleReaderAvail() : toggleAvail();
       }
       if (ev.key === "Escape") {
         const close = document.querySelector(".avail-menu")
