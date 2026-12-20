@@ -1789,18 +1789,29 @@
   /// Every day shows the bars its height holds, the rest as "N more" (a click opens
   /// the day). Without a layout to measure, a fixed number.
   function fitBars(grid, room) {
-    for (const cell of grid.children) {
-      const bars = [...cell.querySelectorAll(".mg-pill")];
-      const more = cell.querySelector(".mg-more");
-      let hid = 0;
-      const hide = () => {
-        bars[bars.length - 1 - hid].hidden = true;
-        hid++;
-        more.hidden = false;
-        more.textContent = `${hid} more`;
-      };
-      if (!cell.clientHeight) while (bars.length - hid > room) hide();
-      else while (hid < bars.length && cell.scrollHeight > cell.clientHeight + 1) hide();
+    // Every day is measured before any is changed: the window lays the month out once,
+    // not once for every bar left out.
+    const days = [...grid.children].map((cell) => ({ cell, bars: [...cell.querySelectorAll(".mg-pill")], more: cell.querySelector(".mg-more") }));
+    for (const { more } of days) {
+      more.hidden = false;
+      more.textContent = "1 more";
+    }
+    const tall = (x) => x.getBoundingClientRect().height + 2; // with the gap above it
+    for (const d of days) {
+      const { cell, bars, more } = d;
+      d.hid = 0;
+      if (!cell.clientHeight) {
+        d.hid = Math.max(0, bars.length - room);
+        continue;
+      }
+      let over = cell.scrollHeight - cell.clientHeight - 1;
+      if (over <= tall(more)) continue; // all fit, without the "more" line
+      while (d.hid < bars.length && over > 0) over -= tall(bars[bars.length - 1 - d.hid++]);
+    }
+    for (const { bars, more, hid } of days) {
+      for (let i = 0; i < hid; i++) bars[bars.length - 1 - i].hidden = true;
+      more.hidden = !hid;
+      more.textContent = `${hid} more`;
     }
   }
 
