@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS cards (
 );
 CREATE INDEX IF NOT EXISTS cards_mid ON cards (mid);
 CREATE INDEX IF NOT EXISTS cards_date ON cards (folder, date);
+CREATE INDEX IF NOT EXISTS cards_body ON cards (body_key);
 CREATE TABLE IF NOT EXISTS refs (
     ref TEXT NOT NULL,
     card INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE
@@ -46,6 +47,8 @@ CREATE TABLE IF NOT EXISTS bodies (
     last_access INTEGER NOT NULL,
     too_big INTEGER NOT NULL DEFAULT 0
 );
+-- The sizes without reading the contents they are kept beside.
+CREATE INDEX IF NOT EXISTS bodies_kept ON bodies (last_access, size, key) WHERE raw IS NOT NULL;
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
     sender, recipients, subject, body,
     tokenize = 'unicode61 remove_diacritics 2'
@@ -227,20 +230,7 @@ impl Store {
     /// or deleted and are removed; older ones are kept.
     pub fn save_cards(&mut self, folder: &str, uidvalidity: Option<u32>, cards: &[Card], complete: bool) -> Result<()> {
         let tx = self.conn.transaction()?;
-        let old: Option<Option<u32>> = tx
-            .query_row("SELECT uidvalidity FROM folders WHERE name = ?1", [folder], |r| {
-                r.get(0)
-            })
-            .optional()?;
-        if old.is_some_and(|v| v != uidvalidity) {
-            // The server renumbered the folder: what we had is meaningless.
-            delete_cards_where(&tx, "folder = ?1", params![folder])?;
-        }
-        tx.execute(
-            "INSERT INTO folders (name, uidvalidity) VALUES (?1, ?2)
-             ON CONFLICT (name) DO UPDATE SET uidvalidity = excluded.uidvalidity",
-            params![folder, uidvalidity],
-        )?;
+        set_validity(&tx, folder, uidvalidity)?;
         match cards.iter().map(|c| c.uid).min().map(|m| if complete { 0 } else { m }) {
             Some(min) => {
                 let keep: HashSet<u32> = cards.iter().map(|c| c.uid).collect();
@@ -274,10 +264,27 @@ impl Store {
         Ok(())
     }
 
+    /// Records the UIDVALIDITY of a folder read in part (All Mail), so that its cards
+    /// can be used again at the next start.
+    pub fn know_folder(&mut self, folder: &str, uidvalidity: Option<u32>) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        set_validity(&tx, folder, uidvalidity)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Adds cards without touching the others (search results, conversations, All Mail).
     pub fn add_cards(&mut self, entries: &[ThreadEntry]) -> Result<()> {
         let tx = self.conn.transaction()?;
         for e in entries {
+            // Only cards that changed are written again, as in `save_cards`.
+            let known: Option<String> = tx
+                .prepare_cached("SELECT card FROM cards WHERE folder = ?1 AND uid = ?2")?
+                .query_row(params![e.folder, e.card.uid], |r| r.get(0))
+                .optional()?;
+            if known.is_some_and(|old| old == serde_json::to_string(&e.card).unwrap_or_default()) {
+                continue;
+            }
             let validity: Option<u32> = tx
                 .query_row("SELECT uidvalidity FROM folders WHERE name = ?1", [&e.folder], |r| {
                     r.get(0)
@@ -688,6 +695,24 @@ fn delete_cards_where(
     Ok(())
 }
 
+fn set_validity(tx: &rusqlite::Transaction<'_>, folder: &str, uidvalidity: Option<u32>) -> Result<()> {
+    let old: Option<Option<u32>> = tx
+        .query_row("SELECT uidvalidity FROM folders WHERE name = ?1", [folder], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    if old.is_some_and(|v| v != uidvalidity) {
+        // The server renumbered the folder: what we had is meaningless.
+        delete_cards_where(tx, "folder = ?1", params![folder])?;
+    }
+    tx.execute(
+        "INSERT INTO folders (name, uidvalidity) VALUES (?1, ?2)
+         ON CONFLICT (name) DO UPDATE SET uidvalidity = excluded.uidvalidity",
+        params![folder, uidvalidity],
+    )?;
+    Ok(())
+}
+
 fn upsert_card(tx: &rusqlite::Transaction<'_>, folder: &str, uidvalidity: Option<u32>, card: &Card) -> Result<()> {
     let mid = card.message_id.as_deref().map(bare_id).filter(|m| !m.is_empty());
     let key = body_key(folder, uidvalidity, card);
@@ -920,6 +945,42 @@ mod tests {
         s.save_cards("INBOX", Some(1), &[card(20, "New", "New one", "n@x", &[], 20)], false)
             .unwrap();
         assert_eq!(s.cards("INBOX", 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_full_copy_is_not_read_whole_for_one_email() {
+        let s = Store::in_memory().unwrap();
+        for (query, index) in [
+            ("SELECT id FROM cards WHERE body_key = 'x'", "cards_body"),
+            ("SELECT SUM(size) FROM bodies WHERE raw IS NOT NULL", "bodies_kept"),
+        ] {
+            let plan: String = s
+                .conn
+                .query_row(&format!("EXPLAIN QUERY PLAN {query}"), [], |r| r.get(3))
+                .unwrap();
+            assert!(plan.contains(&format!("INDEX {index}")), "{plan}");
+        }
+    }
+
+    #[test]
+    fn a_folder_read_in_part_is_known_at_the_next_start() {
+        let mut s = Store::in_memory().unwrap();
+        let entry = |uid: u32, subject: &str| ThreadEntry {
+            folder: "Archive".into(),
+            card: crate::message::parse_card(uid, format!("Subject: {subject}\r\n\r\nhi").as_bytes(), false, false, 1),
+        };
+        s.know_folder("Archive", Some(7)).unwrap();
+        s.add_cards(&[entry(1, "a"), entry(2, "b")]).unwrap();
+        // Added again: the same one is left alone, the changed one is written.
+        s.add_cards(&[entry(1, "a"), entry(2, "c")]).unwrap();
+        s.know_folder("Archive", Some(7)).unwrap();
+        let (validity, mut cards) = s.folder_cards("Archive").unwrap();
+        cards.sort_by_key(|c| c.uid);
+        assert_eq!(validity, Some(7));
+        assert_eq!(cards.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+        // Renumbered by the server: those cards mean nothing now.
+        s.know_folder("Archive", Some(8)).unwrap();
+        assert!(s.folder_cards("Archive").unwrap().1.is_empty());
     }
 
     #[test]

@@ -35,7 +35,8 @@ fn num(s: &str) -> Option<i64> {
 
 /// "2026-12-10" → days since 1970.
 pub fn parse_date(s: &str) -> Option<i64> {
-    let s = s.get(..10)?;
+    // Cut by bytes below: only plain characters.
+    let s = s.get(..10).filter(|s| s.is_ascii())?;
     let (y, m, d) = (num(&s[0..4])?, num(&s[5..7])?, num(&s[8..10])?);
     (s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' && (1..=12).contains(&m) && (1..=31).contains(&d))
         .then(|| days_from_civil(y, m as u32, d as u32))
@@ -44,7 +45,7 @@ pub fn parse_date(s: &str) -> Option<i64> {
 /// "2026-12-10T09:00:00(.fraction)(Z|±hh:mm)" → seconds since 1970. Without an
 /// offset the time is read as UTC (Graph, asked for UTC, writes it so).
 pub fn parse_moment(s: &str) -> Option<i64> {
-    let s = s.trim();
+    let s = Some(s.trim()).filter(|s| s.is_ascii())?;
     let days = parse_date(s)?;
     let rest = s.get(10..)?;
     let rest = rest.strip_prefix('T').or(rest.strip_prefix(' '))?;

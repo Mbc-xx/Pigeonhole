@@ -1218,3 +1218,22 @@ $("logout").addEventListener("click", async () => {
   setAddingAccount(false);
   show("login");
 });
+
+// ---------- what is open, for the style sheet ----------
+
+/// Classes of the body the style sheet goes by. They are kept here because a rule that
+/// looks for [hidden] inside the page, `:has(… [hidden])`, makes WebKit search the whole
+/// page again whenever anything is shown or hidden: a month of events took half a second.
+const OPEN_CLASSES = {
+  writing: () => !$("composer").hidden && !$("composer").classList.contains("minimized") && $("reader").hidden && $("settings").hidden,
+  "writing-aside": () => !$("composer").hidden && $("composer").classList.contains("minimized"),
+  "writing-rich": () => !$("rich-toolbar").hidden,
+  "no-calendar": () => $("cal-view").hidden,
+  "no-sections": () => $("nav-calendar").hidden,
+};
+function paintOpenClasses() {
+  for (const [name, on] of Object.entries(OPEN_CLASSES)) document.body.classList.toggle(name, on());
+}
+for (const id of ["composer", "reader", "settings", "rich-toolbar", "cal-view", "nav-calendar"])
+  new MutationObserver(paintOpenClasses).observe($(id), { attributes: true, attributeFilter: ["hidden", "class"] });
+paintOpenClasses();

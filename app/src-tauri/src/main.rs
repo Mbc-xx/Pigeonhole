@@ -23,7 +23,7 @@ use kanbanmail_core::{
 };
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1020,7 +1020,7 @@ async fn flush_queue(app: AppHandle) -> usize {
 }
 
 /// How many changes wait for the connection.
-#[tauri::command]
+#[tauri::command(async)]
 fn queue_count(state: State<'_, AppState>) -> usize {
     state.with_store(|st| st.queue()).map(|q| q.len()).unwrap_or(0)
 }
@@ -1113,7 +1113,7 @@ async fn prefetch_bodies(
 }
 
 /// How much the local copy holds.
-#[tauri::command]
+#[tauri::command(async)]
 fn cache_stats(state: State<'_, AppState>) -> kanbanmail_core::store::StoreStats {
     state.with_store(|st| st.stats()).unwrap_or_default()
 }
@@ -1181,13 +1181,13 @@ async fn load_column(folder: String, limit: Option<u32>, state: State<'_, AppSta
 }
 
 /// The cards of a folder kept locally (instant, works offline).
-#[tauri::command]
+#[tauri::command(async)]
 fn cached_column(folder: String, limit: u32, state: State<'_, AppState>) -> Vec<Card> {
     state.with_store(|st| st.cards(&folder, limit)).unwrap_or_default()
 }
 
 /// The newest emails known on this Mac across folders (All Mail offline).
-#[tauri::command]
+#[tauri::command(async)]
 fn cached_all_mail(state: State<'_, AppState>) -> Vec<imap::ThreadEntry> {
     state.with_store(|st| st.recent(300)).unwrap_or_default()
 }
@@ -1644,7 +1644,7 @@ async fn load_thread(
 }
 
 /// The conversation as far as the local copy knows it (instant, offline).
-#[tauri::command]
+#[tauri::command(async)]
 fn local_thread(
     message_id: Option<String>,
     references: Vec<String>,
@@ -1657,7 +1657,7 @@ fn local_thread(
 
 /// Searches the local copy: sender, recipients, subject and the text of the
 /// emails downloaded so far. Instant and offline; newest first.
-#[tauri::command]
+#[tauri::command(async)]
 fn search_local(query: imap::SearchQuery, state: State<'_, AppState>) -> Vec<imap::ThreadEntry> {
     state.with_store(|st| st.search(&query, 200)).unwrap_or_default()
 }
@@ -1755,7 +1755,7 @@ fn remove_snoozed(ids: Vec<String>) -> CmdResult<Vec<Snoozed>> {
 
 /// The emails of a task known to the local copy: the linked ones and the
 /// rest of their conversations (instant, offline).
-#[tauri::command]
+#[tauri::command(async)]
 fn task_emails(ids: Vec<String>, state: State<'_, AppState>) -> Vec<imap::ThreadEntry> {
     state.with_store(|st| st.thread(None, &ids)).unwrap_or_default()
 }
@@ -2389,10 +2389,24 @@ async fn load_all_mail(state: State<'_, AppState>) -> CmdResult<Vec<imap::Thread
     let res = read_retry!(inner, |s, _caps| async {
         let folders = imap::searchable_folders(s).await?;
         let all = imap::all_mail_folder(s).await?;
+        // Start from the local copy: only new emails are downloaded.
+        for f in &folders {
+            if !caches.contains_key(f) {
+                if let Some((validity, cards)) = state.with_store(|st| st.folder_cards(f)) {
+                    caches.insert(f.clone(), FolderCache::from_cards(validity, cards));
+                }
+            }
+        }
         imap::load_all_mail(s, &folders, all.as_deref(), &mut caches, 200).await
     });
     inner.caches = caches;
     if let Ok(entries) = &res {
+        let folders: HashSet<&str> = entries.iter().map(|e| e.folder.as_str()).collect();
+        for f in folders {
+            if let Some(cache) = inner.caches.get(f) {
+                state.with_store(|st| st.know_folder(f, cache.uid_validity()));
+            }
+        }
         state.with_store(|st| st.add_cards(entries));
     }
     res

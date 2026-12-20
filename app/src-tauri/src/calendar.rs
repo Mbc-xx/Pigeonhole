@@ -207,7 +207,7 @@ pub struct SyncError {
 }
 
 /// What the local copy knows between two moments: shown at once, also offline.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn calendar_cached(from: i64, to: i64) -> CmdResult<Snapshot> {
     let settings = calendar::load_settings().map_err(err)?;
     let keys: Vec<String> = settings.connections.iter().map(Connection::key).collect();
@@ -237,12 +237,12 @@ pub fn calendar_cached(from: i64, to: i64) -> CmdResult<Snapshot> {
     }))
 }
 
-/// Reads every connected calendar between two moments, then answers like `calendar_cached`.
+/// Reads every connected calendar between two moments, the accounts side by side, then answers like `calendar_cached`.
 #[tauri::command]
 pub async fn calendar_sync(from: i64, to: i64) -> CmdResult<Snapshot> {
     let settings = &calendar::load_settings().map_err(err)?;
     let reading = recent(Recent::reading);
-    let reads = one_by_one(settings.connections.iter().map(|conn| async move {
+    let reads = futures::future::join_all(settings.connections.iter().map(|conn| async move {
         let r = with_api(conn, |api| {
             let conn = conn.clone();
             async move {
@@ -282,16 +282,6 @@ pub async fn calendar_sync(from: i64, to: i64) -> CmdResult<Snapshot> {
     let mut snap = calendar_cached(from, to)?;
     snap.errors = errors;
     Ok(snap)
-}
-
-/// The accounts are read one after the other (each one's calendars side by side).
-async fn one_by_one<F: std::future::Future>(it: impl Iterator<Item = F>) -> Vec<F::Output> {
-    let handles: Vec<_> = it.collect();
-    let mut out = Vec::with_capacity(handles.len());
-    for h in handles {
-        out.push(h.await);
-    }
-    out
 }
 
 /// Reads one calendar again over the span already known (after a change).
@@ -453,7 +443,7 @@ pub async fn calendar_respond(conn: String, calendar: String, id: String, respon
 }
 
 /// The events of the connected calendars with an invitation's UID.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn calendar_by_uid(uid: String) -> Vec<Event> {
     if uid.trim().is_empty() {
         return Vec::new();

@@ -14,6 +14,8 @@
 
 pub mod google;
 pub mod graph;
+#[cfg(test)]
+mod random_tests;
 pub mod recent;
 pub mod repeat;
 pub mod time;
@@ -649,6 +651,7 @@ pub fn meeting_kind(url: &str) -> &'static str {
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
 CREATE TABLE IF NOT EXISTS calendars (
     conn TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -760,11 +763,14 @@ impl CalendarStore {
             "DELETE FROM events WHERE conn = ?1 AND calendar = ?2 AND start < ?4 AND end > ?3",
             params![conn, calendar, from, to],
         )?;
-        for e in list {
-            tx.execute(
+        {
+            let mut put = tx.prepare(
                 "INSERT OR REPLACE INTO events (conn, calendar, id, start, end, uid, event) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![conn, calendar, e.id, e.start, e.end, e.ical_uid, serde_json::to_string(e)?],
             )?;
+            for e in list {
+                let text = serde_json::to_string(e)?;
+                put.execute(params![conn, calendar, e.id, e.start, e.end, e.ical_uid, text])?;
+            }
         }
         // What is known stretches as far as the reads went.
         let old: Option<(i64, i64)> = tx
