@@ -365,3 +365,65 @@ async fn emptying_says_so_when_the_server_keeps_the_emails() {
     let e = empty_folder(&mut s, "Spam").await.unwrap_err().to_string();
     assert!(e.contains("kept 2 emails"), "{e}");
 }
+
+#[tokio::test]
+async fn emails_marked_deleted_and_not_yet_removed_are_hidden_everywhere() {
+    // iCloud keeps every autosaved version of a draft marked \Deleted until
+    // a program removes them: other mail programs show only the last one.
+    let mut mb = Mailbox::new(ALL, &["INBOX", "Drafts", "Archive"]);
+    for day in 1..=9 {
+        mb.deliver(
+            "Drafts",
+            &email("Plan", "plan@x", ""),
+            &["\\Draft", "\\Seen", "\\Deleted"],
+            day,
+        );
+    }
+    mb.deliver("Drafts", &email("Plan", "plan@x", ""), &["\\Draft", "\\Seen"], 10);
+    mb.deliver("INBOX", &email("Gone", "gone@x", ""), &["\\Deleted"], 1);
+    mb.deliver("INBOX", &email("Kept", "kept@x", ""), &[], 2);
+    mb.deliver(
+        "Archive",
+        &email("Gone too", "gone2@x", ""),
+        &["\\Seen", "\\Deleted"],
+        3,
+    );
+    let (_server, mut s) = start(mb).await;
+
+    let drafts = load_cards(&mut s, "Drafts", &mut FolderCache::default(), 200)
+        .await
+        .unwrap();
+    assert_eq!(drafts.iter().map(|c| c.uid).collect::<Vec<_>>(), [10]);
+    assert_eq!(folder_total(&mut s, "Drafts").await.unwrap(), 1, "the drafts chip");
+    assert_eq!(
+        unseen_cards(&mut s, "INBOX", 10)
+            .await
+            .unwrap()
+            .iter()
+            .map(|c| c.subject.as_str())
+            .collect::<Vec<_>>(),
+        ["Kept"]
+    );
+
+    let folders = vec!["INBOX".to_string(), "Archive".to_string()];
+    let mut caches = std::collections::HashMap::new();
+    let all = load_all_mail(&mut s, &folders, None, &mut caches, 200).await.unwrap();
+    assert_eq!(
+        all.iter().map(|e| e.card.subject.as_str()).collect::<Vec<_>>(),
+        ["Kept"]
+    );
+
+    let q = SearchQuery {
+        larger: Some(1),
+        ..Default::default()
+    };
+    let found = search(&mut s, &q, false, &folders, usize::MAX).await.unwrap();
+    assert_eq!(
+        found.iter().map(|e| e.card.subject.as_str()).collect::<Vec<_>>(),
+        ["Kept"]
+    );
+
+    // Discarding the draft from Pigeonhole removes every version, the hidden ones too.
+    delete_draft(&mut s, ServerCaps::default(), "<plan@x>").await.unwrap();
+    assert_eq!(folder_total(&mut s, "Drafts").await.unwrap(), 0);
+}
