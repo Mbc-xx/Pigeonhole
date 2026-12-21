@@ -383,6 +383,7 @@ fn answer(mailbox: &mut Mailbox, selected: &mut Option<String>, tag: &str, comma
         Some("UID") => {
             let name = selected.clone().unwrap();
             let max = mailbox.folders[&name].uid_next.saturating_sub(1).max(1);
+            let undeleted = upper.contains(&"UNDELETED".to_string());
             let uids = if upper[1] == "SEARCH" {
                 BTreeSet::new()
             } else {
@@ -456,11 +457,14 @@ fn answer(mailbox: &mut Mailbox, selected: &mut Option<String>, tag: &str, comma
                         .collect();
                     out.extend(format!("* SEARCH {}\r\n", found.join(" ")).replace(" \r", "\r").bytes());
                 }
-                "SEARCH" if upper.last().is_some_and(|a| a == "UNSEEN") => {
+                "SEARCH" if upper.last().is_some_and(|a| a == "UNSEEN" || a == "UNDELETED") => {
+                    // [UNDELETED] [UNSEEN], alone.
+                    let unseen = upper.contains(&"UNSEEN".to_string());
                     let found: Vec<String> = mailbox.folders[&name]
                         .mails
                         .iter()
-                        .filter(|m| !m.flags.contains("\\Seen"))
+                        .filter(|m| !unseen || !m.flags.contains("\\Seen"))
+                        .filter(|m| !undeleted || !m.flags.contains("\\Deleted"))
                         .map(|m| m.uid.to_string())
                         .collect();
                     out.extend(format!("* SEARCH {}\r\n", found.join(" ")).replace(" \r", "\r").bytes());
@@ -472,6 +476,7 @@ fn answer(mailbox: &mut Mailbox, selected: &mut Option<String>, tag: &str, comma
                         .mails
                         .iter()
                         .filter(|m| String::from_utf8_lossy(&m.raw).contains(&format!("Message-ID: <{id}>")))
+                        .filter(|m| !undeleted || !m.flags.contains("\\Deleted"))
                         .map(|m| m.uid.to_string())
                         .collect();
                     out.extend(format!("* SEARCH {}\r\n", found.join(" ")).trim_end().bytes());

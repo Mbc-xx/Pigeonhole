@@ -355,6 +355,9 @@ pub async fn load_cards(
     let mut current = std::collections::HashMap::new();
     for f in &flags {
         let Some(uid) = f.uid else { continue };
+        if marked_deleted(f) {
+            continue;
+        }
         let flagged = f.flags().any(|x| matches!(x, Flag::Flagged));
         let seen = f.flags().any(|x| matches!(x, Flag::Seen));
         current.insert(uid, (flagged, seen));
@@ -1022,6 +1025,9 @@ async fn search_folders(
                 .await?;
             for f in fetched {
                 let Some(uid) = f.uid else { continue };
+                if marked_deleted(&f) {
+                    continue;
+                }
                 let date = f.internal_date().map(|d| d.timestamp()).unwrap_or(0);
                 let flagged = f.flags().any(|x| matches!(x, Flag::Flagged));
                 let seen = f.flags().any(|x| matches!(x, Flag::Seen));
@@ -1244,7 +1250,7 @@ pub async fn folder_unseen(session: &mut Session, folder: &str, to: &[String]) -
         session.open(folder).await?;
         let found = session
             .conn
-            .uid_search(format!("UNSEEN {}", to_any(to)))
+            .uid_search(format!("UNDELETED UNSEEN {}", to_any(to)))
             .await
             .with_context(|| format!("cannot read {folder}"))?;
         return Ok(found.len() as u32);
@@ -1258,7 +1264,7 @@ pub async fn folder_unseen(session: &mut Session, folder: &str, to: &[String]) -
     {
         let found = session
             .conn
-            .uid_search("UNSEEN")
+            .uid_search("UNDELETED UNSEEN")
             .await
             .with_context(|| format!("cannot read {folder}"))?;
         return Ok(found.len() as u32);
@@ -1276,7 +1282,7 @@ pub async fn unseen_cards(session: &mut Session, folder: &str, max: usize) -> Re
     session.open(folder).await?;
     let mut uids: Vec<u32> = session
         .conn
-        .uid_search("UNSEEN")
+        .uid_search("UNDELETED UNSEEN")
         .await
         .with_context(|| format!("cannot read {folder}"))?
         .into_iter()
@@ -1302,11 +1308,21 @@ pub async fn unseen_cards(session: &mut Session, folder: &str, max: usize) -> Re
 
 /// How many emails a folder holds, read or not.
 pub async fn folder_total(session: &mut Session, folder: &str) -> Result<u32> {
-    let mb = session
-        .status(folder, "(MESSAGES)")
+    // Not STATUS MESSAGES: it also counts the emails marked deleted and not yet
+    // removed (iCloud keeps every autosaved version of a draft that way).
+    session.open(folder).await?;
+    let found = session
+        .conn
+        .uid_search("UNDELETED")
         .await
         .with_context(|| format!("cannot read {folder}"))?;
-    Ok(mb.exists)
+    Ok(found.len() as u32)
+}
+
+/// An email marked \Deleted waits for the server to remove it: every other mail
+/// program hides it, and so does Pigeonhole.
+fn marked_deleted(f: &async_imap::types::Fetch) -> bool {
+    f.flags().any(|x| matches!(x, async_imap::types::Flag::Deleted))
 }
 
 /// A cheap fingerprint of a folder (count, next UID, unread count and, with
@@ -1371,6 +1387,9 @@ pub async fn load_all_mail(
             .await?;
         for f in fetched {
             let Some(uid) = f.uid else { continue };
+            if marked_deleted(&f) {
+                continue;
+            }
             rows.push(Row {
                 folder: folder.clone(),
                 uid,
