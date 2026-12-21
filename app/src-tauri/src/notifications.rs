@@ -4,6 +4,7 @@
 //! shows anything on recent macOS). Elsewhere through the Tauri plugin.
 
 /// Error text when the system does not allow notifications; the UI offers a shortcut.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const DENIED: &str = "Notifications are turned off for Pigeonhole in System Settings.";
 
 static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();

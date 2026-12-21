@@ -43,9 +43,15 @@ write), the calendar with its search and the email behind a meeting, and themes.
 - **Windows** (x64): the `…-setup.exe` of the newest *Windows test*
   pre-release on the [releases page](https://github.com/Mbc-xx/Pigeonhole/releases).
   It is not signed, so SmartScreen may warn: "More info" → "Run anyway".
+- **Linux** (x64 and ARM64): from the
+  [latest release](https://github.com/Mbc-xx/Pigeonhole/releases/latest), the
+  `.deb` for Debian and Ubuntu (`sudo apt install ./Pigeonhole_…_amd64.deb`, or
+  `_arm64.deb`), the `.rpm` for Fedora, or the `.AppImage` for anything else
+  (make it executable and run it).
 
 Passwords and sign-in tokens are kept in the system's own safe store (the
-macOS keychain, the Windows Credential Manager), never in a file.
+macOS keychain, the Windows Credential Manager, the Secret Service of GNOME
+Keyring or KWallet on Linux), never in a file.
 
 Pigeonhole grew out of [KanbanMail](https://github.com/Mbc-xx/KanbanMail), the
 single-account app, and carries on its full history. KanbanMail stays available
@@ -283,7 +289,9 @@ out, and shows what it brings. **Install update** downloads the installer from
 this repository's releases and uses it only if it matches the SHA-256 that
 GitHub lists for it. On macOS the new app takes the place of the old one and
 Pigeonhole restarts (if it cannot, the disk image opens so you can drag it to
-Applications). On Windows the installer opens and Pigeonhole closes. The same
+Applications). On Windows the installer opens and Pigeonhole closes. On Linux
+the bell shows the new version and links to its page, where you download the
+package yourself. The same
 daily check looks for known vulnerabilities in the app's components on osv.dev;
 nothing about you or your mail is sent, and it can be turned off in the bell.
 
@@ -393,18 +401,23 @@ work.
 
 ## Not supported yet
 
-Printing. On Windows, the macOS-only parts (Contacts, Quick Look) are missing.
+Printing. On Windows and Linux, the macOS-only parts (Contacts, Quick Look) are
+missing.
 
 ## Building from source
 
 Requirements: [Rust](https://rustup.rs) (stable), Node.js (for the Tauri CLI),
-and on macOS the Xcode Command Line Tools (`xcode-select --install`).
+on macOS the Xcode Command Line Tools (`xcode-select --install`), and on Linux
+the libraries Tauri needs (on Debian or Ubuntu: `sudo apt install build-essential
+pkg-config libssl-dev libdbus-1-dev libwebkit2gtk-4.1-dev libxdo-dev
+libayatana-appindicator3-dev librsvg2-dev libgtk-3-dev`).
 
 ```bash
 cd app
 npm install
 npx tauri dev      # run while developing
 npx tauri build    # the installable app (.app / .dmg on macOS)
+npx tauri build --bundles deb,rpm,appimage   # on Linux
 ```
 
 Layout:

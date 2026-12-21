@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 /// Error text when macOS refuses access; the UI recognises it to offer a shortcut.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const DENIED: &str = "macOS has not allowed Pigeonhole to read your Contacts.";
 
 #[derive(Debug, Clone, Serialize)]
