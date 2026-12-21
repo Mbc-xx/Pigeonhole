@@ -2301,6 +2301,15 @@ fn drag_attachment(path: String, window: tauri::WebviewWindow, app: AppHandle) -
     }
     let icon = include_bytes!("../icons/64x64.png").to_vec();
     app.run_on_main_thread(move || {
+        // On Linux the drag crate wants the GTK window behind the webview.
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let window = match window.gtk_window() {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("could not start dragging: {e}");
+                return;
+            }
+        };
         let result = drag::start_drag(
             &window,
             drag::DragItem::Files(vec![path]),
