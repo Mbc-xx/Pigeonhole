@@ -96,7 +96,30 @@ rm -f "$dmg"
 cd "$work/source/app"
 npm ci --no-audit --no-fund
 cargo test -q --workspace --locked
-npx tauri build --bundles app,dmg
+
+# While the image is made, Finder or Spotlight may keep its working copy busy:
+# "couldn't unmount". That copy (rw.<number>.….dmg) then stays mounted.
+release_working_copies() {
+  hdiutil info 2>/dev/null |
+    awk -v dir="$CARGO_TARGET_DIR/" '
+      /^image-path/ { ours = index($0, dir) && $0 ~ /\/rw\.[0-9]+\./ }
+      ours && $1 ~ /^\/dev\/disk[0-9]+$/ { print $1 }' |
+    while read -r disk; do hdiutil detach -quiet -force "$disk" || true; done
+  rm -f "$CARGO_TARGET_DIR"/release/bundle/*/rw.*.dmg
+}
+release_working_copies
+if ! npx tauri build --bundles app,dmg; then
+  say "The disk image was not completed: trying again"
+  release_working_copies
+  sleep 5
+  if ! npx tauri build --bundles app,dmg; then
+    # With CI set Finder does not arrange the icons, and nothing keeps it busy.
+    say "Trying once more, without arranging the icons in the window"
+    release_working_copies
+    sleep 5
+    CI=true npx tauri build --bundles app,dmg
+  fi
+fi
 [ -f "$dmg" ] || fail "the build did not make $name"
 
 # --- what a user would only find out after installing it ---
