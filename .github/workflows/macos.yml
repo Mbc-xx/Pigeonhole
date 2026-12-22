@@ -1,0 +1,90 @@
+name: macOS build
+
+# Builds the disk image for Apple silicon.
+# Run by hand before a release is published: it is added to the draft release
+# of the version in Cargo.toml, when there is one. On a pull request that
+# changes this file it is only kept as a build artifact.
+on:
+  pull_request:
+    paths: [.github/workflows/macos.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS arm64
+    runs-on: macos-latest
+    env:
+      KANBANMAIL_MICROSOFT_CLIENT_ID: ${{ secrets.KANBANMAIL_MICROSOFT_CLIENT_ID }}
+      KANBANMAIL_GOOGLE_CLIENT_ID: ${{ secrets.KANBANMAIL_GOOGLE_CLIENT_ID }}
+      KANBANMAIL_GOOGLE_CLIENT_SECRET: ${{ secrets.KANBANMAIL_GOOGLE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+        working-directory: app
+      - run: cargo test -q --workspace --locked
+      - run: npx tauri build --bundles app,dmg
+        working-directory: app
+      # What a user would only find out after installing it.
+      - name: Check the app in the disk image
+        run: |
+          version=$(node -p 'require("./app/package.json").version')
+          dmg="target/release/bundle/dmg/Pigeonhole_${version}_aarch64.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg"
+          app="$RUNNER_TEMP/dmg/Pigeonhole.app"
+          codesign --verify --deep --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+          lipo -archs "$app/Contents/MacOS/kanbanmail" | grep -qx arm64
+          # Without these ids sign-in with Microsoft and Google is off.
+          for id in KANBANMAIL_MICROSOFT_CLIENT_ID KANBANMAIL_GOOGLE_CLIENT_ID KANBANMAIL_GOOGLE_CLIENT_SECRET; do
+            value="${!id}"
+            if [ -z "$value" ]; then
+              echo "::warning::$id is not among the secrets"
+            elif ! LC_ALL=C grep -qaF -- "$value" "$app/Contents/MacOS/kanbanmail"; then
+              echo "::error::$id is not in the app"
+              exit 1
+            else
+              echo "$id is in the app"
+            fi
+          done
+          hdiutil detach "$RUNNER_TEMP/dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pigeonhole-macos-arm64
+          path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  draft:
+    name: Add to the draft release
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Pigeonhole-macos-arm64
+          path: dist
+      - name: Upload the disk image
+        run: |
+          dmg=$(ls dist/*.dmg)
+          version=$(basename "$dmg" | cut -d_ -f2)
+          # A release that is already out keeps the file people downloaded.
+          if [ "$(gh release view "v$version" --json isDraft -q .isDraft 2>/dev/null)" = true ]; then
+            gh release upload "v$version" "$dmg" --clobber
+          else
+            echo "::notice::No draft release v$version: the disk image is only a build artifact"
+          fi
