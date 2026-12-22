@@ -149,7 +149,11 @@ async function installUpdate(r) {
   if (!$("composer").hidden) return toast("Finish or close the email you are writing first.", "info");
   const how = IS_MAC
     ? "It is downloaded from GitHub, checked, and put in place of this version; then Pigeonhole restarts."
-    : "It is downloaded from GitHub and checked; then the installer opens and Pigeonhole closes.";
+    : IS_WINDOWS
+      ? "It is downloaded from GitHub and checked; then the installer opens and Pigeonhole closes."
+      : /\.AppImage$/.test(r.asset.name)
+        ? "It is downloaded from GitHub, checked, and put in place of this AppImage; then Pigeonhole restarts."
+        : "It is downloaded from GitHub and checked; then your system asks for your password to install it, and Pigeonhole restarts.";
   const go = await ask(`Install Pigeonhole ${r.version}? ${how}`, [
     { label: "Cancel", value: false },
     { label: "Install", value: true, kind: "primary" },
