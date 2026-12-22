@@ -108,3 +108,53 @@ test("signing in again goes straight to the account's own page", async () => {
   assert.equal(app.$("login-title").textContent, "Connect your mailbox");
   assert.ok(seen(app, "login-providers") && !seen(app, "login-cancel"));
 });
+
+test("an account without its password leads to the others, but not while it is logging in", async () => {
+  let refuse;
+  let status = { configured: true, id: "jane@example.com", email: "jane@example.com" };
+  const accounts = [
+    { id: "old@example.com", email: "old@example.com", server: "mail.example.com" },
+    { id: "jane@example.com", email: "jane@example.com", server: "mail.example.com", label: "Work" },
+    { id: "jo@example.org", email: "jo@example.org", server: "mail.example.org" },
+  ];
+  const app = await openApp({
+    handlers: {
+      get_status: () => status,
+      list_accounts: () => accounts,
+      switch_account: () => new Promise(() => {}), // jsdom cannot reload the page that follows
+      login: () => new Promise((_, no) => (refuse = no)),
+    },
+  });
+  status = { configured: false, id: "old@example.com", email: "old@example.com", server: "mail.example.com", provider: "other" };
+  await app.run("start()");
+  await app.until(() => seen(app, "login-accounts"), "the other accounts");
+  const buttons = () => [...app.$("login-accounts-list").children];
+  assert.deepEqual(buttons().map((b) => b.querySelector("b").textContent), ["Work", "jo@example.org"]);
+  assert.ok(seen(app, "login-form"), "its password can still be typed");
+
+  type(app, "login-password", "wrong");
+  app.run(`$("login-form").requestSubmit()`);
+  await wait(10);
+  buttons()[0].click();
+  assert.equal(app.called("switch_account").length, 0, "not while it connects");
+  refuse("login rejected: no response: [AUTHENTICATIONFAILED] Authentication failed.");
+  await app.until(() => seen(app, "login-error"), "the error");
+
+  app.$("login-back").click();
+  assert.ok(seen(app, "login-accounts"), "also on the first step");
+  buttons()[0].click();
+  await wait(10);
+  assert.deepEqual({ ...app.called("switch_account")[0] }, { id: "jane@example.com" });
+});
+
+test("the only account, and a mailbox being added, show no other accounts", async () => {
+  let status = { configured: true, id: "jane@example.com", email: "jane@example.com" };
+  const first = await openApp({ handlers: { get_status: () => status, list_accounts: () => [{ id: status.id, email: status.email, server: "mail.example.com" }] } });
+  status = { ...status, configured: false };
+  await first.run("start()");
+  await wait(30);
+  assert.ok(seen(first, "login-form") && !seen(first, "login-accounts"));
+  const more = await adding();
+  await wait(30);
+  assert.ok(!seen(more, "login-accounts") && seen(more, "login-cancel"));
+});
