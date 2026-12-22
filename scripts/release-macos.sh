@@ -57,8 +57,10 @@ say "The three application ids are ready"
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || fail "run it inside the Pigeonhole folder"
 cd "$root"
-git fetch --quiet origin main
-version=$(git show origin/main:app/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
+# By address: the remotes of this folder may have other names.
+git fetch --quiet --no-tags "https://github.com/$REPO.git" main || fail "GitHub could not be reached"
+commit=$(git rev-parse FETCH_HEAD)
+version=$(git show "$commit:app/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
 name="Pigeonhole_${version}_aarch64.dmg"
 
 # Before the long part: is there a draft waiting for this file?
@@ -85,8 +87,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-say "Building Pigeonhole $version from $(git rev-parse --short origin/main)"
-git worktree add --quiet --detach "$work/source" origin/main
+say "Building Pigeonhole $version from $(git rev-parse --short "$commit")"
+git worktree add --quiet --detach "$work/source" "$commit"
 # The usual target folder, so what is already compiled is used again.
 export CARGO_TARGET_DIR="$root/target"
 dmg="$CARGO_TARGET_DIR/release/bundle/dmg/$name"
