@@ -290,8 +290,9 @@ this repository's releases and uses it only if it matches the SHA-256 that
 GitHub lists for it. On macOS the new app takes the place of the old one and
 Pigeonhole restarts (if it cannot, the disk image opens so you can drag it to
 Applications). On Windows the installer opens and Pigeonhole closes. On Linux
-the bell shows the new version and links to its page, where you download the
-package yourself. The same
+it takes the package you installed from: a `.deb` or `.rpm` is installed after
+the system asks for your password, an `.AppImage` is replaced by the new one,
+and Pigeonhole restarts. The same
 daily check looks for known vulnerabilities in the app's components on osv.dev;
 nothing about you or your mail is sent, and it can be turned off in the bell.
 
