@@ -630,6 +630,7 @@ async function start() {
       show("login");
     }
   } catch (e) {
+    offerOtherAccounts();
     show("login");
     showLoginError(String(e));
   }
@@ -705,6 +706,11 @@ async function switchAccount(id) {
   // at once would only risk an older number.
   state.unreadChecked[state.accountId] = Date.now();
   setAccountUnread(state.accountId, inboxUnread());
+  await openAccount(id);
+}
+
+/// Makes an account the one in use and starts the interface again with it.
+async function openAccount(id) {
   // The next account's look from the first frame, when it has its own.
   const look = local.get("appearance:" + id);
   if (look && state.appearance?.theme_per_account) local.set("appearance", look);
@@ -989,6 +995,7 @@ function showLoginProviders() {
   $("login-providers").hidden = false;
   $("login-restore").hidden = false;
   $("login-cancel").hidden = !adding;
+  $("login-accounts").hidden = adding || !$("login-accounts-list").children.length;
   $("login-title").textContent = adding ? "Add another mailbox" : "Connect your mailbox";
   $("login-intro").hidden = false;
   $("login-intro").textContent = adding ? "It gets its own board, signature and rules. Choose its provider." : "Choose your mail provider.";
@@ -1097,11 +1104,37 @@ $("login-email").addEventListener("change", () => {
 /// Fills the login screen for the account in `status`; without one, asks the provider.
 function prepareLogin(status) {
   showLoginProviders();
+  offerOtherAccounts(status.id);
   if (!status.email) return;
   $("login-email").value = status.email;
   $("login-server").value = status.server || "";
   $("login-username").value = status.username || "";
   setLoginProvider(status.provider || "other");
+}
+
+/// An account that cannot open (restored from a backup, its password is not on
+/// this computer) must not keep the others away: the login screen leads to them.
+async function offerOtherAccounts(current = null) {
+  const accounts = sortAccounts((await invoke("list_accounts").catch(() => null)) || []).filter((a) => a.id !== current);
+  const twin = (a) => accounts.some((b) => b !== a && b.email === a.email);
+  $("login-accounts-list").replaceChildren(...accounts.map((a) => {
+    const b = el("button");
+    b.type = "button";
+    b.dataset.id = a.id;
+    const name = el("span");
+    name.append(el("b", "", a.label || a.email));
+    const more = [a.label && a.email, twin(a) && a.server].filter(Boolean).join(" · ");
+    if (more) name.append(el("small", "", more));
+    b.append(accountBadge(el("span", "avatar"), a), name, icon("forward-step"));
+    b.addEventListener("click", () => openAccount(a.id));
+    return b;
+  }));
+  $("login-accounts").hidden = !!state.addingAccount || !accounts.length;
+}
+
+/// While a login is under way: it would be saved in the account opened meanwhile.
+function lockOtherAccounts(on) {
+  for (const b of $("login-accounts-list").children) b.disabled = on;
 }
 
 /// The browser sign-in of the account in use stopped working (revoked, or expired).
@@ -1120,6 +1153,7 @@ async function browserSignIn() {
   showLoginError("");
   signingIn = true;
   btn.disabled = true;
+  lockOtherAccounts(true);
   loginBusy(btn, "Waiting for the browser…");
   $("login-oauth-cancel").hidden = false;
   try {
@@ -1136,6 +1170,7 @@ async function browserSignIn() {
     if (String(e) !== "cancelled") showLoginError(String(e));
   } finally {
     signingIn = false;
+    lockOtherAccounts(false);
     btn.disabled = false;
     btn.textContent = "Continue in the browser";
     $("login-oauth-cancel").hidden = true;
@@ -1156,6 +1191,7 @@ $("login-form").addEventListener("submit", async (ev) => {
   const btn = $("login-submit");
   btn.disabled = true;
   $("login-back").disabled = true;
+  lockOtherAccounts(true);
   loginBusy(btn, "Connecting…");
   try {
     await invoke("login", {
@@ -1175,6 +1211,7 @@ $("login-form").addEventListener("submit", async (ev) => {
     $("login-password").select();
   } finally {
     btn.disabled = false;
+    lockOtherAccounts(false);
     $("login-back").disabled = false;
     btn.textContent = "Connect";
   }
@@ -1220,6 +1257,7 @@ $("logout").addEventListener("click", async () => {
   state.columns = [];
   state.cards = {};
   state.fresh.clear();
+  $("login-accounts-list").replaceChildren();
   setAddingAccount(false);
   show("login");
 });
