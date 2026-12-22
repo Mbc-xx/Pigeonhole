@@ -153,6 +153,7 @@ async function removeAttachments(folder, uid, list) {
 }
 
 const IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent);
+const IS_WINDOWS = /Win/.test(navigator.platform || navigator.userAgent);
 
 // ---------- people in an email: the contact menu ----------
 

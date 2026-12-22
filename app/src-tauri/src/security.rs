@@ -75,6 +75,20 @@ pub async fn security_check(force: bool) -> SecurityView {
     let _one = CHECKING.lock().await;
     let mut report = load();
     if !force && !report.due(now(), APP_VERSION) {
+        // The Linux packages reach a release some minutes after it is out: when
+        // the installer was missing it is looked for again, without waiting a day.
+        let waiting = report
+            .update
+            .as_ref()
+            .is_some_and(|r| r.asset.is_none() && updates::newer(&r.version, APP_VERSION));
+        if report.auto && waiting {
+            if let Ok(latest) = updates::latest().await {
+                report.update = Some(latest);
+                if let Err(e) = advisories::save(&report) {
+                    eprintln!("security report not saved: {e:#}");
+                }
+            }
+        }
         return view(report, Vec::new(), false);
     }
     let components = advisories::parse_components(COMPONENTS);

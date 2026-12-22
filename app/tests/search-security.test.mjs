@@ -67,3 +67,24 @@ test("a newer version shows in the bell, and installs from it after a yes", asyn
   assert.equal(app.called("install_update").length, 1);
   assert.deepEqual(app.called("install_update")[0], {}, "the interface sends no link: the backend uses the release it checked");
 });
+
+test("on Linux the question says how the package is installed, then offers a restart", async () => {
+  const app = await openApp({ handlers: { install_update: () => "restart", restart_app: () => null } });
+  const ask = async (name) => {
+    app.run(`void installUpdate(${JSON.stringify({ version: "9.1.0", asset: { name, size: 1 } })})`);
+    await new Promise((r) => setTimeout(r, 20));
+    return app.$("dialog-message").textContent;
+  };
+  const press = async (label) => {
+    [...app.$("dialog-buttons").querySelectorAll("button")].find((b) => b.textContent === label).click();
+    await new Promise((r) => setTimeout(r, 20));
+  };
+  assert.match(await ask("Pigeonhole_9.1.0_aarch64.AppImage"), /in place of this AppImage/);
+  await press("Cancel");
+  assert.equal(app.called("install_update").length, 0);
+  assert.match(await ask("Pigeonhole_9.1.0_arm64.deb"), /asks for your password/);
+  await press("Install");
+  assert.match(app.$("dialog-message").textContent, /9\.1\.0 is installed\. Restart now/);
+  await press("Restart now");
+  assert.equal(app.called("restart_app").length, 1);
+});

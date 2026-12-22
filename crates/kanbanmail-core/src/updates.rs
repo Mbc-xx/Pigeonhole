@@ -43,14 +43,73 @@ pub struct Release {
     pub asset: Option<Asset>,
 }
 
-/// The end of the installer's name for a system and processor
-/// (`std::env::consts::OS` and `ARCH`).
+/// The system whose installer this copy of the app needs, for `installer_suffix`:
+/// on Linux it depends on how the app was installed.
+pub fn system() -> &'static str {
+    #[cfg(target_os = "linux")]
+    return linux_package();
+    #[cfg(not(target_os = "linux"))]
+    std::env::consts::OS
+}
+
+/// The file this process runs from. After an update Linux adds " (deleted)" to it.
+#[cfg(target_os = "linux")]
+pub fn running_file() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let text = exe.to_str()?;
+    Some(PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(text)))
+}
+
+/// The AppImage this process runs from. Its variables are inherited by the
+/// programs it starts, so they count only when this one is inside it.
+#[cfg(target_os = "linux")]
+pub fn running_appimage() -> Option<PathBuf> {
+    let inside = std::env::var_os("APPDIR").filter(|d| !d.is_empty())?;
+    running_file()?.starts_with(inside).then_some(())?;
+    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// Asked once: the package manager that owns the running file does not change.
+#[cfg(target_os = "linux")]
+fn linux_package() -> &'static str {
+    static KIND: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    KIND.get_or_init(|| {
+        let owned = |program: &str, query: &str| {
+            running_file().is_some_and(|exe| {
+                std::process::Command::new(program)
+                    .arg(query)
+                    .arg(exe)
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+            })
+        };
+        if running_appimage().is_some() {
+            "linux-appimage"
+        } else if owned("dpkg-query", "-S") {
+            "linux-deb"
+        } else if owned("rpm", "-qf") {
+            "linux-rpm"
+        } else {
+            // Built from source, for example: only the release page is offered.
+            "linux"
+        }
+    })
+}
+
+/// The end of the installer's name for a system (see `system`) and processor
+/// (`std::env::consts::ARCH`).
 pub fn installer_suffix(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("macos", "aarch64") => Some("_aarch64.dmg"),
         ("macos", "x86_64") => Some("_x64.dmg"),
         ("windows", "x86_64") => Some("_x64-setup.exe"),
         ("windows", "aarch64") => Some("_arm64-setup.exe"),
+        ("linux-deb", "x86_64") => Some("_amd64.deb"),
+        ("linux-deb", "aarch64") => Some("_arm64.deb"),
+        ("linux-rpm", "x86_64") => Some(".x86_64.rpm"),
+        ("linux-rpm", "aarch64") => Some(".aarch64.rpm"),
+        ("linux-appimage", "x86_64") => Some("_amd64.AppImage"),
+        ("linux-appimage", "aarch64") => Some("_aarch64.AppImage"),
         _ => None,
     }
 }
@@ -153,7 +212,7 @@ pub async fn latest() -> Result<Release> {
         .context("GitHub could not be reached")?;
     anyhow::ensure!(reply.status().is_success(), "GitHub answered {}", reply.status());
     let v: Value = serde_json::from_slice(&reply.bytes().await?)?;
-    parse_release(&v, std::env::consts::OS, std::env::consts::ARCH).context("GitHub's answer is not a release")
+    parse_release(&v, system(), std::env::consts::ARCH).context("GitHub's answer is not a release")
 }
 
 /// The bytes are the installer GitHub lists.
@@ -234,10 +293,38 @@ mod tests {
         assert_eq!(mac.asset.unwrap().sha256, SUM);
         let win = parse_release(&release("v2.21.0"), "windows", "x86_64").unwrap();
         assert_eq!(win.asset.unwrap().name, "Pigeonhole_2.21.0_x64-setup.exe");
-        assert!(parse_release(&release("v2.21.0"), "linux", "x86_64")
+        assert!(parse_release(&release("v2.21.0"), "linux-deb", "x86_64")
             .unwrap()
             .asset
             .is_none());
+    }
+
+    #[test]
+    fn linux_gets_the_package_it_was_installed_from() {
+        // The names the Linux workflow gives them.
+        let names = [
+            "Pigeonhole_2.21.0_amd64.deb",
+            "Pigeonhole_2.21.0_arm64.deb",
+            "Pigeonhole-2.21.0-1.x86_64.rpm",
+            "Pigeonhole-2.21.0-1.aarch64.rpm",
+            "Pigeonhole_2.21.0_amd64.AppImage",
+            "Pigeonhole_2.21.0_aarch64.AppImage",
+        ];
+        let mut v = release("v2.21.0");
+        for name in names {
+            v["assets"].as_array_mut().unwrap().push(json!({
+                "name": name, "size": 4, "digest": format!("sha256:{SUM}"),
+                "browser_download_url": format!("{DOWNLOADS}v2.21.0/{name}")
+            }));
+        }
+        let mut offered = Vec::new();
+        for system in ["linux-deb", "linux-rpm", "linux-appimage"] {
+            for arch in ["x86_64", "aarch64"] {
+                offered.push(parse_release(&v, system, arch).unwrap().asset.unwrap().name);
+            }
+        }
+        assert_eq!(offered, names);
+        assert!(parse_release(&v, "linux", "x86_64").unwrap().asset.is_none());
     }
 
     #[test]
