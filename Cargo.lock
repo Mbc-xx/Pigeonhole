@@ -2351,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "kanbanmail"
-version = "3.7.6"
+version = "3.7.7"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2377,7 +2377,7 @@ dependencies = [
 
 [[package]]
 name = "kanbanmail-cli"
-version = "3.7.6"
+version = "3.7.7"
 dependencies = [
  "anyhow",
  "kanbanmail-core",
@@ -2387,7 +2387,7 @@ dependencies = [
 
 [[package]]
 name = "kanbanmail-core"
-version = "3.7.6"
+version = "3.7.7"
 dependencies = [
  "ammonia",
  "anyhow",
