@@ -421,6 +421,10 @@ npx tauri build    # the installable app (.app / .dmg on macOS)
 npx tauri build --bundles deb,rpm,appimage   # on Linux
 ```
 
+The disk image of a release can also be made on a Mac with
+`scripts/release-macos.sh`: it builds GitHub's `main`, checks the app and adds
+it to the draft release.
+
 Layout:
 
 ```

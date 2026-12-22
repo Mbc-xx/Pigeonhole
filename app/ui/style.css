@@ -1342,6 +1342,12 @@ body.writing-rich #compose-attach span { display: none; }
 .login-providers .icon { color: var(--muted); }
 .login-providers .icon:first-child { width: 22px; height: 22px; }
 .login-providers small { margin-left: 8px; color: var(--muted); font-size: 12px; }
+.login-providers .avatar { width: 24px; height: 24px; font-size: 11px; }
+.login-accounts { margin-top: 28px; }
+.login-accounts h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.login-accounts .login-providers { margin-top: 10px; }
+.login-accounts button { align-items: center; }
+.login-accounts button > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 .login-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; font-size: 13px; font-weight: 600; }
 .login-field small { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.45; }
 .login-in { position: relative; display: flex; }
