@@ -368,10 +368,15 @@ async function emptyFolder(folder) {
   if (choice !== "yes") return;
   try {
     const n = await invoke("empty_folder", { folder });
+    const emptied = state.folders.find((f) => f.name === folder);
+    if (emptied) emptied.unseen = 0;
+    paintFolderCounts();
     toast(`${n} email${n === 1 ? "" : "s"} deleted permanently`, "info");
   } catch (e) {
     toast(`Could not empty ${name}: ${e}`);
   }
+  // Its number is asked again even when the folder is left in the meantime.
+  touchedFolders.add(folder);
   await afterBulkChange();
 }
 

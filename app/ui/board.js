@@ -1511,6 +1511,8 @@ function dropFromLists(members) {
 /// Reads again what a change touched: the given folders, or every list on
 /// screen when they are not known. Lists made of several folders always are.
 async function afterBulkChange(folders = null) {
+  // Their numbers are asked again even when they are not on screen.
+  for (const f of folders || []) touchedFolders.add(f);
   const touched = folders && new Set(folders);
   const columns = visibleColumns().filter((c) => !touched || touched.has(c.folder) || MULTI_KEYS.includes(c.folder));
   await Promise.all(columns.map((c) => loadColumn(c.folder)));
