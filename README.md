@@ -149,7 +149,8 @@ variables come from there.
   replies** are written once and inserted in any email.
 - **Undo send** for a few seconds (10 by default), with the email kept in Drafts
   meanwhile. Drafts are saved every 15 seconds; a reply left in Drafts is
-  marked "✎ Draft reply · not sent" so it is hard to forget.
+  marked "✎ Draft reply · not sent" so it is hard to forget (among search
+  results only the draft itself is marked).
 - Attachments by button or drag and drop, forwarding with attachments, Cc,
   Bcc and an optional "Always Bcc".
 - The composer can be minimized to a bar while you read or copy from other
