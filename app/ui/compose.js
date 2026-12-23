@@ -1200,7 +1200,7 @@ function queueSend(pending) {
 async function sendPending(pending) {
   if (pending.cancelled) return;
   pending.sending = true;
-  await pending.saved;
+  const saved = await pending.saved;
   try {
     const result = await invoke("send_mail", { draft: pending.draft, reply: pending.reply });
     // People you just wrote to become known senders right away.
@@ -1213,12 +1213,29 @@ async function sendPending(pending) {
     if (result.warning) toast(result.warning);
     else toast(`Email sent (copy saved to ${folderLabel(result.saved_to)})`, "info");
     refreshSentForWaiting(true);
-    if (result.saved_to) showSentCopy(result.saved_to, pending.reply);
+    if (result.saved_to) {
+      showSentCopy(result.saved_to, pending.reply);
+      if (saved === true || pending.hasDraft) dropSentDraft(sent.message_id);
+    }
   } catch (e) {
     toast("Sending failed: " + e, "error", { label: "Open", run: () => reopenPending(pending) });
   }
   state.sending--;
   refreshDrafts(0);
+}
+
+/// The backend removes the draft of a sent email. Some servers (iCloud) show a
+/// draft saved just before only a moment later, so it is looked for once more.
+function dropSentDraft(messageId) {
+  if (!messageId) return;
+  setTimeout(async () => {
+    try {
+      await invoke("discard_draft", { messageId });
+    } catch (e) {
+      console.warn("could not look for the sent draft again: " + e);
+    }
+    refreshDrafts(0);
+  }, SENT_RECHECK_MS);
 }
 
 /// Puts the copy of a sent email on screen. A server that saves it by itself

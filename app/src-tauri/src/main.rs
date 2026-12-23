@@ -1542,15 +1542,18 @@ async fn send_now(state: &AppState, draft: Draft, reply: Option<ReplyTarget>) ->
     if let Some(r) = reply {
         let _ = with_retry!(inner, |s, _caps| imap::set_answered(s, &r.folder, r.uid));
     }
+    let mut draft_left = None;
     if let Some(id) = draft_id.as_deref() {
         if let Err(e) = with_retry!(inner, |s, caps| imap::delete_draft(s, caps, id)) {
-            eprintln!("could not remove the draft after sending: {e}");
+            draft_left = Some(format!(
+                "Email sent, but its draft could not be removed from Drafts: {e}"
+            ));
         }
     }
     Ok(match saved {
         Ok(folder) => SendResult {
             saved_to: Some(folder),
-            warning: None,
+            warning: draft_left,
         },
         Err(e) => SendResult {
             saved_to: None,

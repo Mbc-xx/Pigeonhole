@@ -876,6 +876,38 @@ async fn uids_by_message_id(session: &mut Session, message_id: &str) -> Result<V
     Ok(uids)
 }
 
+/// How many of the newest drafts are read one by one, besides searching.
+const RECENT_DRAFTS: u32 = 50;
+
+/// Opens Drafts and finds every version of a draft, oldest first. A server's
+/// search can lag behind what was just saved, and a draft is saved right before
+/// it is sent: the newest emails are also read, so none is missed.
+async fn draft_versions(session: &mut Session, folder: &str, message_id: &str) -> Result<Vec<u32>> {
+    let mailbox = session
+        .select(folder)
+        .await
+        .with_context(|| format!("cannot open {folder}"))?;
+    let mut uids = uids_by_message_id(session, message_id).await?;
+    if mailbox.exists == 0 {
+        return Ok(uids);
+    }
+    let start = mailbox.exists.saturating_sub(RECENT_DRAFTS - 1).max(1);
+    let recent: Vec<_> = session
+        .fetch(format!("{start}:*"), "(UID BODY.PEEK[HEADER])")
+        .await
+        .with_context(|| format!("reading {folder} failed"))?
+        .try_collect()
+        .await?;
+    let wanted = bare_id(message_id);
+    uids.extend(recent.iter().filter_map(|f| {
+        let headers = mail_parser::MessageParser::default().parse(f.header()?)?;
+        (bare_id(headers.message_id()?) == wanted).then_some(f.uid?)
+    }));
+    uids.sort_unstable();
+    uids.dedup();
+    Ok(uids)
+}
+
 async fn delete_uids(session: &mut Session, caps: ServerCaps, uids: &[u32]) -> Result<()> {
     if uids.is_empty() {
         return Ok(());
@@ -903,11 +935,7 @@ pub async fn save_draft(session: &mut Session, caps: ServerCaps, raw: &[u8], mes
         .append(&folder, Some("(\\Draft \\Seen)"), None, raw)
         .await
         .with_context(|| format!("saving the draft to {folder} failed"))?;
-    session
-        .select(&folder)
-        .await
-        .with_context(|| format!("cannot open {folder}"))?;
-    let uids = uids_by_message_id(session, message_id).await?;
+    let uids = draft_versions(session, &folder, message_id).await?;
     // The newest copy has the highest UID: keep it, remove the others.
     if let Some((_, older)) = uids.split_last() {
         delete_uids(session, caps, older).await?;
@@ -918,11 +946,7 @@ pub async fn save_draft(session: &mut Session, caps: ServerCaps, raw: &[u8], mes
 /// Removes every copy of a draft (after sending it, or when it is discarded).
 pub async fn delete_draft(session: &mut Session, caps: ServerCaps, message_id: &str) -> Result<()> {
     let folder = special_folder(session, "drafts").await?;
-    session
-        .select(&folder)
-        .await
-        .with_context(|| format!("cannot open {folder}"))?;
-    let uids = uids_by_message_id(session, message_id).await?;
+    let uids = draft_versions(session, &folder, message_id).await?;
     delete_uids(session, caps, &uids).await
 }
 
