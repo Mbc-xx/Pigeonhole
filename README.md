@@ -202,6 +202,8 @@ variables come from there.
 - **Which events are mine.** On a shared calendar, a letter in the title
   ("[M] Offer review") marks the events that involve you; the others can be
   faded or hidden, and never count as busy.
+- **Who created it.** On Google calendars, an event's details say who wrote it,
+  useful on a shared calendar.
 - **Small tasks.** Choose one calendar in Settings → Calendar → Tasks, and its
   all-day events become tasks to tick, written as in a Jira checklist: `- to do`,
   `+ done`, `~ in progress`, `x skipped`, `-! mandatory`, `- [waiting] own status`,

@@ -94,6 +94,12 @@ pub struct Event {
     pub organizer: String,
     pub organizer_name: String,
     pub i_organize: bool,
+    /// Who wrote it, which on a shared calendar is not its organizer (the calendar is).
+    /// Only Google tells; empty otherwise.
+    #[serde(default)]
+    pub creator: String,
+    #[serde(default)]
+    pub creator_name: String,
     /// My answer when I am invited: "accepted", "declined", "tentative" or "".
     pub my_response: String,
     /// The repeating event this one belongs to.

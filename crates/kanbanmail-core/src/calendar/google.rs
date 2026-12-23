@@ -166,6 +166,8 @@ pub(crate) fn event_of(e: &Value, conn: &str, calendar: &str, me: &str) -> Optio
     ev.organizer = e["organizer"]["email"].as_str().unwrap_or_default().to_string();
     ev.organizer_name = e["organizer"]["displayName"].as_str().unwrap_or_default().to_string();
     ev.i_organize = is_me(&e["organizer"]["self"], &ev.organizer);
+    ev.creator = e["creator"]["email"].as_str().unwrap_or_default().to_string();
+    ev.creator_name = e["creator"]["displayName"].as_str().unwrap_or_default().to_string();
     let video = e["conferenceData"]["entryPoints"]
         .as_array()
         .into_iter()
@@ -499,11 +501,16 @@ mod tests {
         let e = json!({
             "id": "s", "summary": "Board meeting",
             "start": {"dateTime": "2026-12-10T10:00:00Z"}, "end": {"dateTime": "2026-12-10T11:00:00Z"},
+            "creator": {"email": "tom@studio.example", "displayName": "Tom"},
             "organizer": {"email": "team@group.calendar.google.com", "self": true},
             "attendees": [{"email": "team@group.calendar.google.com", "self": true}]
         });
         let shared = event_of(&e, "c", "team@group.calendar.google.com", "jane@studio.example").unwrap();
         assert!(!shared.i_organize && !shared.attendees[0].me);
+        assert_eq!(
+            (shared.creator.as_str(), shared.creator_name.as_str()),
+            ("tom@studio.example", "Tom")
+        );
         let own = event_of(&e, "c", "primary", "jane@studio.example").unwrap();
         assert!(own.i_organize && own.attendees[0].me);
     }

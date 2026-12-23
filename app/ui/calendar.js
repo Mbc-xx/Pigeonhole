@@ -2128,6 +2128,25 @@
   }
   const RESPONSE = { accepted: "accepted", tentative: "maybe", declined: "declined", "": "has not answered" };
 
+  const sameAddress = (a, b) => (a || "").toLowerCase() === (b || "").toLowerCase();
+  /// Google often gives only an address: the name is in the address book, or on other events.
+  function nameOf(email) {
+    const known = (p) => p.name && sameAddress(p.email, email);
+    const c = (state.contacts || []).find(known);
+    if (c) return c.name;
+    for (const e of C.events) {
+      const a = (e.attendees || []).find(known);
+      if (a) return a.name;
+    }
+    return email;
+  }
+  /// Who wrote the event, for its details; nothing for my own events on my own calendar.
+  function creatorText(e) {
+    if (!e.creator) return "";
+    if (sameAddress(e.creator, addressOf(e.conn))) return e.i_organize ? "" : "Created by you";
+    return "Created by " + (e.creator_name || nameOf(e.creator));
+  }
+
   function openPeek(e, anchor) {
     const c = calOf(e);
     ui.selected = e;
@@ -2161,7 +2180,13 @@
       seriesOf(e)
         .then((S) => S.r && when.lastElementChild.replaceChildren(repeatRules.label(S.r)))
         .catch(() => {});
-    line("calendar", c?.name || "", `${serviceOf(e.conn)} · ${addressOf(e.conn)}${c?.read_only ? " · read only" : ""}`);
+    const cal = line("calendar", c?.name || "", `${serviceOf(e.conn)} · ${addressOf(e.conn)}${c?.read_only ? " · read only" : ""}`);
+    const creator = creatorText(e);
+    if (creator) {
+      const by = el("div", "muted pk-creator", creator);
+      by.title = e.creator;
+      cal.append(by);
+    }
     const rule = pref(c).rule;
     if (rule) {
       const i = involvement(e);
@@ -2190,7 +2215,7 @@
       if (people.length > 12) g.append(el("div", "muted", `and ${people.length - 12} more`));
       l.append(g);
       p.append(l);
-    } else if (e.organizer && !e.i_organize) line("people", "Organizer: " + (e.organizer_name || e.organizer));
+    } else if (e.organizer && !e.i_organize && !(creator && (sameAddress(e.organizer, e.calendar) || sameAddress(e.organizer, e.creator)))) line("people", "Organizer: " + (e.organizer_name || e.organizer));
     if (e.notes) {
       const t = line("note", "");
       t.className = "pk-notes";
