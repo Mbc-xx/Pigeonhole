@@ -661,3 +661,36 @@ test("one View menu: the views with their keys, the weekend, how events that mee
   await wait(20);
   assert.equal(saved.at(-1).hide_weekends, true, "weekends hidden");
 });
+
+test("an event's details say who created it, by name when it is known", async () => {
+  const day = nextWorkday();
+  const onShared = { organizer: SHARED, organizer_name: "Studio" };
+  const app = await openApp({
+    handlers: fakeCalendar(day, [
+      ["n", "[M] Named", 8, 9, { ...onShared, creator: "tom@studio.example", creator_name: "Tom" }],
+      ["k", "[M] Known", 9, 10, { ...onShared, creator: "Anna@studio.example", creator_name: "" }],
+      ["u", "[M] Unknown", 12, 13, { ...onShared, creator: "new@studio.example", creator_name: "" }],
+      ["y", "[M] Yours", 13, 14, { ...onShared, creator: "me@studio.example", creator_name: "" }],
+      ["o", "[M] Own", 15, 16, { organizer: "me@studio.example", i_organize: true, creator: "me@studio.example", creator_name: "" }],
+      ["g", "[M] With Anna", 16, 17, { attendees: [{ name: "Anna Rossi", email: "anna@studio.example", response: "", me: false, organizer: false, optional: false }] }],
+    ]),
+  });
+  await openWeekOf(app, "[M] Named");
+  const details = async (title) => {
+    app.run(`${cardOf(title)}.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+    await wait(20);
+    assert.equal(app.get(`document.querySelector("#cal-peek h3").textContent`), title);
+    return app.get(`({ by: document.querySelector("#cal-peek .pk-creator")?.textContent || "", all: document.getElementById("cal-peek").textContent })`);
+  };
+  const named = await details("[M] Named");
+  assert.equal(named.by, "Created by Tom");
+  assert.ok(!named.all.includes("Organizer:"), "the calendar itself is not shown as the organizer");
+  assert.equal((await details("[M] Known")).by, "Created by Anna Rossi");
+  assert.equal((await details("[M] Unknown")).by, "Created by new@studio.example");
+  assert.equal((await details("[M] Yours")).by, "Created by you");
+  assert.equal((await details("[M] Own")).by, "");
+  // No creator from the service: the organizer, as before.
+  const without = await details("[M] Offer review");
+  assert.equal(without.by, "");
+  assert.match(without.all, /Organizer: office@studio\.example/);
+});
