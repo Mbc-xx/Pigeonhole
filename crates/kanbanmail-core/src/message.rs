@@ -416,13 +416,18 @@ pub fn parse_view(raw: &[u8]) -> MessageView {
     let html = raw_html.as_deref().map(|h| sanitize_html(&inline_cid_images(&m, h)));
     let html_main = raw_html
         .as_deref()
-        .and_then(|h| quote_start_html(h).map(|pos| sanitize_html(&inline_cid_images(&m, &h[..pos]))))
+        .and_then(|h| quote_start_html(h).map(|pos| h.split_at(pos)))
+        .filter(|(above, quote)| html_has_reply(above) && !html_reply_after_quote(quote))
+        .map(|(above, _)| sanitize_html(&inline_cid_images(&m, above)))
         .filter(|main| !html_to_plain(main).trim().is_empty());
     let text = m.body_text(0).map(|t| t.into_owned());
     let text_main = text
         .as_deref()
-        .and_then(|t| quote_start_text(t).map(|pos| t[..pos].trim_end().to_string()))
-        .filter(|main| !main.trim().is_empty());
+        .and_then(|t| quote_start_text(t).map(|pos| t.split_at(pos)))
+        .filter(|(above, quote)| {
+            above.lines().any(|l| !l.trim().is_empty() && !is_attribution(l)) && !text_reply_after_quote(quote)
+        })
+        .map(|(above, _)| above.trim_end().to_string());
     let first_address = |l: Option<mail_parser::AddressList<'_>>| {
         l.and_then(|l| l.first()).and_then(|m| m.address().map(str::to_string))
     };
@@ -778,6 +783,223 @@ pub fn quote_start_text(text: &str) -> Option<usize> {
         offset += line.len();
     }
     None
+}
+
+/// The line written before a quote: "On ..., X wrote:".
+fn is_attribution(line: &str) -> bool {
+    let t = line.replace('\u{a0}', " ").trim().to_lowercase();
+    [
+        "wrote:",
+        "ha scritto:",
+        "a écrit :",
+        "a écrit:",
+        "schrieb:",
+        "escribió:",
+        "escreveu:",
+    ]
+    .iter()
+    .any(|end| t.ends_with(end))
+}
+
+/// Something new is written below or between the "> " lines of a quote (its
+/// start is where `text` begins). The signature after "-- " does not count, and
+/// a quote without "> " has no known end: nothing is found after it.
+fn text_reply_after_quote(text: &str) -> bool {
+    let mut quoted = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || is_attribution(t) {
+            continue;
+        }
+        if t.starts_with('>') {
+            quoted = true;
+        } else {
+            return quoted && t != "--";
+        }
+    }
+    false
+}
+
+/// A piece of HTML, as far as finding quotes goes.
+enum HtmlPiece<'a> {
+    Text(&'a str),
+    Open { name: String, tag: &'a str },
+    Close(String),
+}
+
+/// Splits HTML into text and tags. Comments, styles and scripts are left out.
+fn html_pieces(html: &str) -> Vec<HtmlPiece<'_>> {
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(lt) = rest.find('<') {
+        if lt > 0 {
+            out.push(HtmlPiece::Text(&rest[..lt]));
+        }
+        rest = &rest[lt..];
+        if rest.starts_with("<!--") {
+            rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
+            continue;
+        }
+        let closing = rest.starts_with("</");
+        let after = &rest[if closing { 2 } else { 1 }..];
+        if !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '!' || c == '?') {
+            // A lone "<" is text.
+            out.push(HtmlPiece::Text("<"));
+            rest = &rest[1..];
+            continue;
+        }
+        // The tag ends at the first ">" outside quoted attribute values.
+        let mut quote = None;
+        let end = rest.char_indices().find_map(|(i, c)| {
+            match (quote, c) {
+                (None, '>') => return Some(i),
+                (None, '"' | '\'') => quote = Some(c),
+                (Some(q), c) if q == c => quote = None,
+                _ => {}
+            }
+            None
+        });
+        let Some(end) = end else { return out };
+        let tag = &rest[..end];
+        let name: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_lowercase();
+        rest = &rest[end + 1..];
+        if !closing && (name == "style" || name == "script" || name == "title") {
+            // Only up to its own closing tag, so a long email is read once.
+            let end = rest.match_indices("</").find(|(pos, _)| {
+                rest.as_bytes()
+                    .get(pos + 2..pos + 2 + name.len())
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name.as_bytes()))
+            });
+            rest = end.map_or("", |(pos, _)| &rest[pos..]);
+        } else if closing {
+            out.push(HtmlPiece::Close(name));
+        } else {
+            out.push(HtmlPiece::Open { name, tag });
+        }
+    }
+    if !rest.is_empty() {
+        out.push(HtmlPiece::Text(rest));
+    }
+    out
+}
+
+/// Without spaces and invisible characters, also when written as entities.
+fn visible_text(html_text: &str) -> String {
+    let mut t = html_text.to_string();
+    for blank in ["&nbsp;", "&#160;", "&#xa0;", "&zwnj;", "&#8203;", "&#8204;", "&#65279;"] {
+        t = t.replace(blank, " ");
+    }
+    t.replace(['\u{200b}', '\u{200c}', '\u{200d}', '\u{feff}'], "")
+        .trim()
+        .to_string()
+}
+
+/// Tags that stay inside a line of text.
+fn is_inline_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "a" | "abbr"
+            | "b"
+            | "code"
+            | "em"
+            | "font"
+            | "i"
+            | "img"
+            | "s"
+            | "small"
+            | "span"
+            | "strong"
+            | "sub"
+            | "sup"
+            | "u"
+            | "wbr"
+    )
+}
+
+/// The HTML above a quote says something, more than "On ..., X wrote:".
+fn html_has_reply(html: &str) -> bool {
+    let mut line = String::new();
+    for piece in html_pieces(html) {
+        match piece {
+            HtmlPiece::Text(t) => line.push_str(t),
+            HtmlPiece::Open { name, .. } | HtmlPiece::Close(name) if !is_inline_tag(&name) => {
+                let t = visible_text(&std::mem::take(&mut line));
+                if !t.is_empty() && !is_attribution(&t) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    let t = visible_text(&line);
+    !t.is_empty() && !is_attribution(&t)
+}
+
+/// Something new is written below or between the quotes of an email (the first
+/// starts where `html` begins). The signature does not count. A quote that
+/// marks only its start, as Outlook writes it, has no known end: nothing is
+/// found after it. The same goes for an email forwarded from Gmail.
+fn html_reply_after_quote(html: &str) -> bool {
+    let pieces = html_pieces(html);
+    let mut quoted = false;
+    let mut line = String::new();
+    let mut i = 0;
+    while i < pieces.len() {
+        let mut line_ends = false;
+        match &pieces[i] {
+            HtmlPiece::Text(t) => line.push_str(t),
+            HtmlPiece::Close(name) => line_ends = !is_inline_tag(name),
+            HtmlPiece::Open { name, tag } => {
+                let tag = tag.to_ascii_lowercase();
+                // A picture placed in the reply. Remote ones are often trackers.
+                if quoted && name == "img" && tag.contains("cid:") {
+                    return true;
+                }
+                line_ends = !is_inline_tag(name);
+                let is_quote = name == "blockquote" || (name == "div" && tag.contains("yahoo_quoted"));
+                let skipped = ["gmail_attr", "moz-cite-prefix", "moz-signature", "gmail_signature"]
+                    .iter()
+                    .any(|class| tag.contains(class));
+                if is_quote || skipped {
+                    // On to where this element ends.
+                    let mut depth = 1;
+                    let end = pieces[i + 1..].iter().position(|p| {
+                        match p {
+                            HtmlPiece::Open { name: n, .. } if n == name => depth += 1,
+                            HtmlPiece::Close(n) if n == name => depth -= 1,
+                            _ => {}
+                        }
+                        depth == 0
+                    });
+                    let Some(end) = end else { return false };
+                    i += end + 1;
+                    // What was just before is the "On ..., X wrote:" of this
+                    // quote, or else a line of the reply: checked below.
+                    line_ends = line_ends || is_quote;
+                }
+                if line_ends {
+                    let t = visible_text(&std::mem::take(&mut line));
+                    if !t.is_empty() && !is_attribution(&t) {
+                        return quoted && t != "--";
+                    }
+                }
+                quoted = quoted || is_quote;
+                line_ends = false;
+            }
+        }
+        i += 1;
+        if line_ends || i >= pieces.len() {
+            let t = visible_text(&std::mem::take(&mut line));
+            if !t.is_empty() && !is_attribution(&t) {
+                return quoted && t != "--";
+            }
+        }
+    }
+    false
 }
 
 /// The first calendar part (text/calendar or a .ics attachment) as an invitation.
@@ -1179,6 +1401,71 @@ JVBERi0xLjQ=\r\n\
         assert_eq!(&outlook[..quote_start_text(outlook).unwrap()], "Ciao\n\n");
         assert_eq!(quote_start_text("> only a quote\n"), None);
         assert_eq!(quote_start_text("No quote.\nJust text.\n"), None);
+    }
+
+    /// The email without its quote, as the reader first shows it (None: whole).
+    fn main_part(kind: &str, body: &str) -> Option<String> {
+        let raw = format!("From: a@example.com\r\nContent-Type: text/{kind}; charset=utf-8\r\n\r\n{body}");
+        let v = parse_view(raw.as_bytes());
+        if kind == "html" {
+            v.html_main
+        } else {
+            v.text_main
+        }
+    }
+
+    #[test]
+    fn a_reply_below_the_quote_is_not_hidden() {
+        for body in [
+            // Gmail puts the reply inside its own quote box, or after it.
+            r#"<div>Hi,</div><div class="gmail_quote"><div class="gmail_attr">On Mon, Bob wrote:<br></div><blockquote class="gmail_quote">old</blockquote><div>New</div></div>"#,
+            r#"<div>Hi,</div><div class="gmail_quote"><div class="gmail_attr">On Mon, Bob wrote:<br></div><blockquote class="gmail_quote">old</blockquote></div><div>New</div>"#,
+            // Between two quotes, with quotes nested in them.
+            r#"<p>Hi</p><blockquote type="cite">a<blockquote>b</blockquote>c</blockquote>New<blockquote type="cite">d</blockquote>"#,
+            r#"<p>Hi</p><div class="moz-cite-prefix">Bob wrote:</div><blockquote type="cite">old</blockquote><p>New</p><div class="moz-signature">-- <br>Me</div>"#,
+            r#"<p>Hi</p><blockquote type="cite">old</blockquote><p><img src="cid:shot"></p>"#,
+            r#"<p>Hi</p><div class="yahoo_quoted"><div>On Mon, Bob wrote:</div><div>old</div></div><div>New</div>"#,
+            // Only the "wrote" line is above.
+            r#"<p id="reply-intro">Il 2026-12-01 10:00 Bob ha scritto:</p><blockquote type="cite">old</blockquote><p>New</p>"#,
+            r#"<p>Il 2026-12-01 10:00 Bob ha scritto:</p><blockquote type="cite">old</blockquote>"#,
+        ] {
+            assert_eq!(main_part("html", body), None, "{body}");
+        }
+        for body in [
+            "Hi,\n\nOn Mon, Bob wrote:\n> old\n\nNew\n",
+            "Hi,\n\nIl giorno lun Bob ha scritto:\n\n> old\nNew\n> old\n-- \nMe\n",
+        ] {
+            assert_eq!(main_part("plain", body), None, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_quote_below_the_reply_is_still_hidden() {
+        for body in [
+            r#"<p>New</p><div class="gmail_quote"><div class="gmail_attr">On Mon, Bob wrote:<br></div><blockquote class="gmail_quote">old<blockquote>older</blockquote>old</blockquote></div><br clear="all"><span class="gmail_signature_prefix">-- </span><br><div class="gmail_signature"><div>Me</div></div>"#,
+            r#"<p>New</p><div>On Mon, Bob &lt;<a href="mailto:b@x">b@x</a>&gt; wrote:</div><blockquote type="cite">old</blockquote>&nbsp;<br><blockquote type="cite">old</blockquote></body></html>"#,
+            r#"<p>New</p><div class="moz-cite-prefix">Bob:</div><blockquote type="cite" title="a > b">old</blockquote><!-- x --><style>p{}</style><p>&#160;</p><img src="https://t.example/p.gif">"#,
+            r#"<p>New</p><blockquote type="cite">old</blockquote><p>-- <br>Me</p>"#,
+            r#"<p>New</p><blockquote type="cite">old, never closed<p>old</p>"#,
+            // No known end: Outlook, and an email forwarded from Gmail.
+            r#"<p>New</p><div id="divRplyFwdMsg"><b>From:</b> Bob</div><div>old<blockquote>older</blockquote>old</div>"#,
+            r#"<p>New</p><div class="gmail_quote"><div class="gmail_attr">---------- Forwarded message ---------</div><div>old<blockquote>older</blockquote>old</div></div>"#,
+        ] {
+            assert_eq!(
+                main_part("html", body)
+                    .as_deref()
+                    .map(|m| m.contains("New") && !m.contains("old")),
+                Some(true),
+                "{body}"
+            );
+        }
+        for body in [
+            "New\n\nOn Mon, Bob wrote:\n> old\n>\n> old\n\n-- \nMe\n",
+            "New\n\nOn Mon, Bob wrote:\nold without marks\n> older\nold\n",
+            "New\n\nFrom: Bob\nSent: Monday\n\nold\n> older\nold\n",
+        ] {
+            assert_eq!(main_part("plain", body).as_deref(), Some("New"), "{body}");
+        }
     }
 
     const WITH_FILES: &str = "From: Anna Bianchi <anna@example.com>\r\n\
