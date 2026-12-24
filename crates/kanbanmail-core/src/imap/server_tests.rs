@@ -427,3 +427,30 @@ async fn emails_marked_deleted_and_not_yet_removed_are_hidden_everywhere() {
     delete_draft(&mut s, ServerCaps::default(), "<plan@x>").await.unwrap();
     assert_eq!(folder_total(&mut s, "Drafts").await.unwrap(), 0);
 }
+
+#[tokio::test]
+async fn a_draft_the_server_has_not_indexed_yet_is_still_found() {
+    // A draft is saved again just before sending: a server whose search lags
+    // behind does not find it, and it stayed in Drafts after the email was sent.
+    let mut mb = Mailbox::new(ALL, &["INBOX", "Drafts"]);
+    mb.deliver("Drafts", &email("Other", "other@x", ""), &["\\Draft", "\\Seen"], 1);
+    mb.deliver("Drafts", &email("Plan, old", "plan@x", ""), &["\\Draft", "\\Seen"], 2);
+    mb.unindexed_from = Some(3);
+    let (server, mut s) = start(mb).await;
+    let caps = ServerCaps::default();
+
+    let newer = email("Plan, new", "plan@x", "").replace('\n', "\r\n");
+    save_draft(&mut s, caps, newer.as_bytes(), "<plan@x>").await.unwrap();
+    assert_eq!(
+        server.lock().unwrap().subjects("Drafts"),
+        ["Other", "Plan, new"],
+        "saving keeps only the newest version"
+    );
+
+    delete_draft(&mut s, caps, "<plan@x>").await.unwrap();
+    assert_eq!(
+        server.lock().unwrap().subjects("Drafts"),
+        ["Other"],
+        "sent: no draft left"
+    );
+}

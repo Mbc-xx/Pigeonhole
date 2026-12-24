@@ -526,7 +526,8 @@ function draftOf(members) {
   return null;
 }
 
-function draftTag(members, folder) {
+/// `child`: one email of an open conversation, whose heading has the mark already.
+function draftTag(members, folder, child = false) {
   const drafts = draftsFolder();
   // In a list of several folders, or inside a conversation, a draft says what it is.
   if (folder === drafts) {
@@ -535,7 +536,10 @@ function draftTag(members, folder) {
     tag.title = "This email is still in Drafts: it has not been sent";
     return tag;
   }
-  const draft = draftOf(members);
+  // Among search results, or inside a conversation, only the draft itself is
+  // marked: on every email of the conversation the mark would say nothing.
+  const own = child || state.view?.search;
+  const draft = own ? members.find((m) => m.folder === drafts)?.card : draftOf(members);
   if (!draft) return null;
   const tag = el("button", "wait-tag draft-tag", "✎ Draft reply · not sent");
   tag.type = "button";

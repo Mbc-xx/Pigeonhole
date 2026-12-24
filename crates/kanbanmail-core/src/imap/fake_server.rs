@@ -47,6 +47,9 @@ pub struct Mailbox {
     pub quota: (u64, u64),
     /// Answers OK to EXPUNGE without deleting anything.
     pub keeps_all: bool,
+    /// Searches by Message-ID miss emails with a UID from this one on, like a
+    /// server that has not indexed the latest ones yet.
+    pub unindexed_from: Option<u32>,
 }
 
 impl Mailbox {
@@ -70,6 +73,7 @@ impl Mailbox {
             log: Vec::new(),
             quota: (0, 0),
             keeps_all: false,
+            unindexed_from: None,
         }
     }
 
@@ -476,6 +480,7 @@ fn answer(mailbox: &mut Mailbox, selected: &mut Option<String>, tag: &str, comma
                         .mails
                         .iter()
                         .filter(|m| String::from_utf8_lossy(&m.raw).contains(&format!("Message-ID: <{id}>")))
+                        .filter(|m| mailbox.unindexed_from.is_none_or(|from| m.uid < from))
                         .filter(|m| !undeleted || !m.flags.contains("\\Deleted"))
                         .map(|m| m.uid.to_string())
                         .collect();

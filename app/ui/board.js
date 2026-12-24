@@ -1240,7 +1240,7 @@ function renderCard(folder, card, group = null, { child = false } = {}) {
       from.append(b);
     }
     // Urgent first (unsent reply, late), then my next step, tasks and snooze.
-    const rowTags = [sizeTag(members), draftTag(members, folder), todoTag(members), stepTag(members), ...taskTags(members), snoozeTag(members), waitingTags(members)].filter(Boolean);
+    const rowTags = [sizeTag(members), draftTag(members, folder, child), todoTag(members), stepTag(members), ...taskTags(members), snoozeTag(members), waitingTags(members)].filter(Boolean);
     date.prepend(...rowTags);
     c.append(from, main, date, actions);
     // Preview below, from under the sender to under the subject.
@@ -1249,7 +1249,7 @@ function renderCard(folder, card, group = null, { child = false } = {}) {
   } else {
     c.append(actions, fromLine, el("div", "subject", card.subject || "(no subject)"), el("div", "preview", card.preview));
     // Urgent first (unsent reply, late), then my next step, tasks, snooze and "New here".
-    const extra = [draftTag(members, folder), todoTag(members), stepTag(members), ...taskTags(members), snoozeTag(members), unplacedTag(folder, members)].filter(Boolean);
+    const extra = [draftTag(members, folder, child), todoTag(members), stepTag(members), ...taskTags(members), snoozeTag(members), unplacedTag(folder, members)].filter(Boolean);
     const tags = waitingTags(members) || (extra.length ? el("div", "wait-tags") : null);
     if (tags) {
       tags.append(...extra);
