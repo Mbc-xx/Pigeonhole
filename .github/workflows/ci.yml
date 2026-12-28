@@ -74,6 +74,10 @@ jobs:
         with:
           tool: cargo-audit
       # Fails on a known vulnerability; unmaintained crates are only listed.
-      - run: cargo audit
+      # RUSTSEC-2026-0724 (zbus, Linux only): a program already running on the
+      # same computer can cut the app off from D-Bus, so notifications and the
+      # single-instance check stop; no data is exposed. The fix needs zbus 6.9,
+      # which the stable Tauri plugins do not use yet. Remove once they do.
+      - run: cargo audit --ignore RUSTSEC-2026-0724
       - run: npm audit --audit-level=high
         working-directory: app
