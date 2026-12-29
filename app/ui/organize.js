@@ -2,17 +2,28 @@
 
 // ---------- All Mail ----------
 
+/// What All Mail lists: its newest emails, and all those already loaded in a
+/// folder with "Show older", so none seen there is missing here.
+function allMailRange() {
+  const left = ["trash", "junk", "drafts"]; // never in All Mail
+  const loaded = Object.entries(state.limits).filter(([f]) => !MULTI_KEYS.includes(f) && !left.includes(folderKind(f)));
+  return { limit: listLimit(ALL_KEY), loaded: Object.fromEntries(loaded) };
+}
+
+let allMailLoaded; // the limit of the last list the server gave
 async function loadAllMail() {
   // What is already known first (in memory, else on this computer), then the server's list.
-  if (state.cards[ALL_KEY]?.length) renderCards(ALL_KEY);
-  const local = await invoke("cached_all_mail").catch(() => []);
+  if (state.cards[ALL_KEY]?.length && !columnEl(ALL_KEY)?.querySelector(".card")) renderCards(ALL_KEY);
+  const range = allMailRange();
+  const local = await invoke("cached_all_mail", range).catch(() => []);
   const localCards = local.map((x) => ({ ...x.card, __folder: x.folder }));
   if (localCards.length && !state.cards[ALL_KEY]?.length) {
     state.cards[ALL_KEY] = localCards;
     renderCards(ALL_KEY);
   }
   try {
-    const entries = await invoke("load_all_mail");
+    const entries = await invoke("load_all_mail", range);
+    allMailLoaded = range.limit;
     state.cards[ALL_KEY] = entries.map((e) => ({ ...e.card, __folder: e.folder }));
     renderCards(ALL_KEY);
   } catch (e) {
@@ -21,6 +32,9 @@ async function loadAllMail() {
       renderCards(ALL_KEY);
       return goOffline();
     }
+    // Back to what is on screen, so "Show older" can be pressed again.
+    state.limits[ALL_KEY] = allMailLoaded;
+    renderCards(ALL_KEY);
     toast("Could not load All Mail: " + e);
   }
 }
@@ -280,7 +294,7 @@ function renderToday() {
     return b;
   };
   const chips = [];
-  if (t.late) chips.push(chip("late", `${t.late} late`, `In the to-do column for ${state.todoDays} days or more. Click to show only these`, () => showOnly("late")));
+  if (t.late) chips.push(chip("late", `${t.late} late`, `To do for ${state.todoDays} days or more, by the date of the email. Click to show only these`, () => showOnly("late")));
   if (t.replied) chips.push(chip("replied", `↩ ${t.replied} replied`, "Answers arrived to emails you are waiting on. Click to show only these", () => showOnly("replied")));
   for (const b of chips) if (b.classList.contains(state.attention)) b.setAttribute("aria-pressed", "true");
   if (t.drafts) chips.push(chip("draft", `✎ ${t.drafts} draft${t.drafts === 1 ? "" : "s"}`, "Emails still in Drafts, not sent", () => openFolder(state.folders.find((f) => f.name === draftsFolder()))));

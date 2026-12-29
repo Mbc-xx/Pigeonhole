@@ -344,20 +344,34 @@ impl Store {
         Ok(())
     }
 
-    /// The newest cards of every folder, newest first.
-    pub fn recent(&self, limit: u32) -> Result<Vec<ThreadEntry>> {
+    /// The newest cards of every folder, newest first, with at least the newest
+    /// `loaded` ones of the folders in it.
+    pub fn recent(&self, limit: u32, loaded: &std::collections::HashMap<String, u32>) -> Result<Vec<ThreadEntry>> {
         let mut stmt = self
             .conn
             .prepare_cached("SELECT folder, card FROM cards ORDER BY date DESC LIMIT ?1")?;
         let rows = stmt.query_map([limit], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-        Ok(rows
+        let mut entries: Vec<ThreadEntry> = rows
             .filter_map(|r| r.ok())
             .filter_map(|(folder, json)| {
                 serde_json::from_str(&json)
                     .ok()
                     .map(|card| ThreadEntry { folder, card })
             })
-            .collect())
+            .collect();
+        let listed: HashSet<(String, u32)> = entries.iter().map(|e| (e.folder.clone(), e.card.uid)).collect();
+        for (folder, n) in loaded {
+            for card in self.cards(folder, *n)? {
+                if !listed.contains(&(folder.clone(), card.uid)) {
+                    entries.push(ThreadEntry {
+                        folder: folder.clone(),
+                        card,
+                    });
+                }
+            }
+        }
+        entries.sort_by_key(|e| std::cmp::Reverse(e.card.date));
+        Ok(entries)
     }
 
     // ---------- email content ----------
@@ -926,6 +940,29 @@ mod tests {
         s.save_cards("INBOX", Some(8), &[card(1, "Anna", "Again", "d@x", &[], 400)], false)
             .unwrap();
         assert_eq!(s.cards("INBOX", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn recent_cards_include_those_loaded_in_a_folder() {
+        let mut s = Store::in_memory().unwrap();
+        let old: Vec<Card> = (1..=3)
+            .map(|n| card(n, "Anna", "Old", &format!("o{n}@x"), &[], n as i64))
+            .collect();
+        s.save_cards("INBOX", Some(1), &old, true).unwrap();
+        s.save_cards("Archive", Some(1), &[card(1, "Luca", "New", "n@x", &[], 9)], true)
+            .unwrap();
+        let recent = |limit, loaded: &[(&str, u32)]| {
+            let loaded = loaded.iter().map(|(f, n)| (f.to_string(), *n)).collect();
+            let list = s.recent(limit, &loaded).unwrap();
+            list.into_iter().map(|e| (e.folder, e.card.uid)).collect::<Vec<_>>()
+        };
+        let entry = |f: &str, uid: u32| (f.to_string(), uid);
+        assert_eq!(recent(2, &[]), [entry("Archive", 1), entry("INBOX", 3)]);
+        // Each one once, newest first.
+        assert_eq!(
+            recent(2, &[("INBOX", 2)]),
+            [entry("Archive", 1), entry("INBOX", 3), entry("INBOX", 2)]
+        );
     }
 
     #[test]

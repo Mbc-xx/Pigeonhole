@@ -24,9 +24,9 @@ test("emails group into conversations through their references", async () => {
 
 test("a conversation in Todo counts from the newest email of others, not from my reply", async () => {
   const app = await openApp();
-  // In the column for 10 days; Anna wrote again 3 days ago, I answered yesterday.
+  // Anna wrote 10 and 3 days ago, I answered yesterday.
   const days = app.run(`daysInColumn(
-    { since: { "a@x": ${now - 10 * DAY}, "b@x": ${now - 3 * DAY}, "c@x": ${now - DAY} }, now: ${now} },
+    { now: ${now} },
     [
       { folder: "INBOX.Todo", card: { message_id: "<c@x>", from_address: "me@example.com", date: ${now - DAY} } },
       { folder: "INBOX.Todo", card: { message_id: "<b@x>", from_address: "anna@example.com", date: ${now - 3 * DAY} } },

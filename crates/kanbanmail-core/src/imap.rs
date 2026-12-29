@@ -1373,12 +1373,15 @@ pub async fn folder_fingerprint(session: &mut Session, folder: &str, caps: Serve
 /// "All Mail": the `total` most recent emails across `folders`, newest first.
 /// First reads only dates and flags of the newest emails of each folder (cheap),
 /// then downloads the previews of the overall newest ones not cached yet.
+/// `loaded` says how many emails of a folder the user already asked for ("Show
+/// older"): those are all listed too, even when older than the `total` newest.
 pub async fn load_all_mail(
     session: &mut Session,
     folders: &[String],
     all_folder: Option<&str>,
     caches: &mut std::collections::HashMap<String, FolderCache>,
     total: u32,
+    loaded: &std::collections::HashMap<String, u32>,
 ) -> Result<Vec<ThreadEntry>> {
     use async_imap::types::Flag;
     struct Row {
@@ -1388,6 +1391,8 @@ pub async fn load_all_mail(
         flagged: bool,
         seen: bool,
         size: u32,
+        /// Already loaded in its folder: listed whatever its date.
+        keep: bool,
     }
     let mut rows = Vec::new();
     for folder in folders {
@@ -1402,7 +1407,8 @@ pub async fn load_all_mail(
             cache.cards.clear();
             cache.uid_validity = mailbox.uid_validity;
         }
-        let start = mailbox.exists.saturating_sub(total.max(1) - 1).max(1);
+        let kept = loaded.get(folder).copied().unwrap_or(0);
+        let start = mailbox.exists.saturating_sub(total.max(kept).max(1) - 1).max(1);
         let fetched: Vec<_> = session
             .fetch(format!("{start}:*"), "(UID FLAGS INTERNALDATE RFC822.SIZE)")
             .await
@@ -1421,6 +1427,7 @@ pub async fn load_all_mail(
                 flagged: f.flags().any(|x| matches!(x, Flag::Flagged)),
                 seen: f.flags().any(|x| matches!(x, Flag::Seen)),
                 size: f.size.unwrap_or(0),
+                keep: f.message > mailbox.exists.saturating_sub(kept),
             });
         }
     }
@@ -1432,10 +1439,22 @@ pub async fn load_all_mail(
             .filter(|r| r.folder != all)
             .map(|r| (r.date, r.size))
             .collect();
+        let kept: std::collections::HashSet<(i64, u32)> = rows
+            .iter()
+            .filter(|r| r.folder == all && r.keep)
+            .map(|r| (r.date, r.size))
+            .collect();
         rows.retain(|r| r.folder != all || !labelled.contains(&(r.date, r.size)));
+        for r in &mut rows {
+            r.keep |= kept.contains(&(r.date, r.size));
+        }
     }
     rows.sort_by_key(|a| std::cmp::Reverse(a.date));
-    rows.truncate(total as usize);
+    let mut place = 0;
+    rows.retain(|r| {
+        place += 1;
+        place <= total || r.keep
+    });
 
     // Download what is missing, folder by folder.
     let mut by_folder: std::collections::BTreeMap<&str, Vec<u32>> = std::collections::BTreeMap::new();
