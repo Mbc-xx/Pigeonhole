@@ -407,7 +407,9 @@ async fn emails_marked_deleted_and_not_yet_removed_are_hidden_everywhere() {
 
     let folders = vec!["INBOX".to_string(), "Archive".to_string()];
     let mut caches = std::collections::HashMap::new();
-    let all = load_all_mail(&mut s, &folders, None, &mut caches, 200).await.unwrap();
+    let all = load_all_mail(&mut s, &folders, None, &mut caches, 200, &Default::default())
+        .await
+        .unwrap();
     assert_eq!(
         all.iter().map(|e| e.card.subject.as_str()).collect::<Vec<_>>(),
         ["Kept"]
@@ -426,6 +428,84 @@ async fn emails_marked_deleted_and_not_yet_removed_are_hidden_everywhere() {
     // Discarding the draft from Pigeonhole removes every version, the hidden ones too.
     delete_draft(&mut s, ServerCaps::default(), "<plan@x>").await.unwrap();
     assert_eq!(folder_total(&mut s, "Drafts").await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn all_mail_lists_the_older_emails_already_loaded_in_a_folder() {
+    let mut mb = Mailbox::new(ALL, &["INBOX", "Archive"]);
+    // The Inbox has the older emails, the Archive the newer ones.
+    for day in 1..=6 {
+        mb.deliver(
+            "INBOX",
+            &email(&format!("in {day}"), &format!("i{day}@x"), ""),
+            &[],
+            day,
+        );
+    }
+    for day in 7..=10 {
+        mb.deliver(
+            "Archive",
+            &email(&format!("ar {day}"), &format!("a{day}@x"), ""),
+            &[],
+            day,
+        );
+    }
+    let (_server, mut s) = start(mb).await;
+    let folders = vec!["INBOX".to_string(), "Archive".to_string()];
+    let mut caches = std::collections::HashMap::new();
+    let mut list = async |total, loaded: &[(&str, u32)]| {
+        let loaded = loaded.iter().map(|(f, n)| (f.to_string(), *n)).collect();
+        let all = load_all_mail(&mut s, &folders, None, &mut caches, total, &loaded)
+            .await
+            .unwrap();
+        all.into_iter().map(|e| e.card.subject).collect::<Vec<_>>()
+    };
+    assert_eq!(list(3, &[]).await, ["ar 10", "ar 9", "ar 8"], "only the newest");
+    // Five emails were loaded in the Inbox: all of them are here too.
+    assert_eq!(
+        list(3, &[("INBOX", 5)]).await,
+        ["ar 10", "ar 9", "ar 8", "in 6", "in 5", "in 4", "in 3", "in 2"]
+    );
+    // "Show older" in All Mail itself.
+    assert_eq!(list(6, &[]).await, ["ar 10", "ar 9", "ar 8", "ar 7", "in 6", "in 5"]);
+    assert_eq!(list(50, &[]).await.len(), 10);
+}
+
+#[tokio::test]
+async fn gmail_emails_loaded_in_its_all_mail_folder_are_listed_under_their_label() {
+    let mut mb = Mailbox::new(ALL, &["INBOX", "Every"]);
+    for day in 1..=4 {
+        let raw = email(&format!("mail {day}"), &format!("m{day}@x"), "");
+        mb.deliver("INBOX", &raw, &[], day);
+        mb.deliver("Every", &raw, &[], day);
+    }
+    let (_server, mut s) = start(mb).await;
+    let folders = vec!["INBOX".to_string(), "Every".to_string()];
+    let loaded = [("Every".to_string(), 3)].into();
+    let mut caches = std::collections::HashMap::new();
+    let all = load_all_mail(&mut s, &folders, Some("Every"), &mut caches, 4, &loaded)
+        .await
+        .unwrap();
+    let list: Vec<_> = all
+        .iter()
+        .map(|e| (e.folder.as_str(), e.card.subject.as_str()))
+        .collect();
+    assert_eq!(
+        list,
+        [
+            ("INBOX", "mail 4"),
+            ("INBOX", "mail 3"),
+            ("INBOX", "mail 2"),
+            ("INBOX", "mail 1")
+        ]
+    );
+    let all = load_all_mail(&mut s, &folders, Some("Every"), &mut caches, 1, &loaded)
+        .await
+        .unwrap();
+    assert!(
+        all.iter().any(|e| e.card.subject == "mail 2"),
+        "older than the newest one, but loaded"
+    );
 }
 
 #[tokio::test]

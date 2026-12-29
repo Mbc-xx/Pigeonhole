@@ -1188,8 +1188,10 @@ fn cached_column(folder: String, limit: u32, state: State<'_, AppState>) -> Vec<
 
 /// The newest emails known on this Mac across folders (All Mail offline).
 #[tauri::command(async)]
-fn cached_all_mail(state: State<'_, AppState>) -> Vec<imap::ThreadEntry> {
-    state.with_store(|st| st.recent(300)).unwrap_or_default()
+fn cached_all_mail(limit: u32, loaded: HashMap<String, u32>, state: State<'_, AppState>) -> Vec<imap::ThreadEntry> {
+    state
+        .with_store(|st| st.recent(limit.clamp(300, 5000), &loaded))
+        .unwrap_or_default()
 }
 
 /// The full email: from the local copy if it is there, otherwise from the
@@ -2392,9 +2394,16 @@ async fn system_contacts() -> CmdResult<Vec<contacts::Contact>> {
 }
 
 /// "All Mail": the most recent emails of every folder except Trash, Junk and
-/// Drafts, newest first.
+/// Drafts, newest first: `limit` of them, and those already loaded in a folder
+/// (`loaded`: how many of each).
 #[tauri::command]
-async fn load_all_mail(state: State<'_, AppState>) -> CmdResult<Vec<imap::ThreadEntry>> {
+async fn load_all_mail(
+    limit: u32,
+    loaded: HashMap<String, u32>,
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<imap::ThreadEntry>> {
+    let limit = limit.clamp(1, 5000);
+    let loaded: HashMap<String, u32> = loaded.into_iter().map(|(f, n)| (f, n.min(5000))).collect();
     let mut guard = state.inner.lock().await;
     let inner = &mut *guard;
     let mut caches = std::mem::take(&mut inner.caches);
@@ -2409,7 +2418,7 @@ async fn load_all_mail(state: State<'_, AppState>) -> CmdResult<Vec<imap::Thread
                 }
             }
         }
-        imap::load_all_mail(s, &folders, all.as_deref(), &mut caches, 200).await
+        imap::load_all_mail(s, &folders, all.as_deref(), &mut caches, limit, &loaded).await
     });
     inner.caches = caches;
     if let Ok(entries) = &res {

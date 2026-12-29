@@ -395,6 +395,8 @@ async function loadColumn(folder) {
     if (!same) {
       state.cards[folder] = cards;
       renderCards(folder);
+    } else if (!state.view && folder === doneFolder()) {
+      doneSince(folder, cards);
     }
     if (folder.toUpperCase() === "INBOX") {
       afterInboxLoaded(state.cards[folder]);
@@ -424,6 +426,9 @@ listen("queue-flushed", () => {
 state.limits = {}; // folder -> how many emails to load ("Load more")
 state.fresh = new Set(); // folders already loaded from the server
 state.defaultLimit = 200;
+/// How many emails a list asks for. All Mail starts from 200, whatever the
+/// size of a column.
+const listLimit = (folder) => state.limits[folder] || (folder === ALL_KEY ? Math.max(200, state.defaultLimit) : state.defaultLimit);
 state.rules = [];
 state.notify = "important";
 let inboxKnown = null; // UIDs seen in the Inbox so far (null before the first load)
@@ -613,12 +618,12 @@ function renderCards(folder) {
   if (!column) return;
   updateFilterCounts();
   const all = state.cards[folder] || [];
-  state.waitingCtx = folder === waiting ? waitingContext(all) : null;
+  state.waitingCtx = folder === waiting ? waitingContext() : null;
   // The board only: a column's age means nothing in a folder list.
   const todo = !state.view && state.todoDays > 0 && folder === todoFolder();
-  state.todoCtx = todo ? columnSince(folder, all, true) : null;
+  state.todoCtx = todo ? { now: Math.floor(Date.now() / 1000) } : null;
   if (!state.view && folder === doneFolder()) {
-    columnSince(folder, all, false);
+    doneSince(folder, all);
     if (state.fresh.has(folder)) setTimeout(sweepDone);
   }
   forgetGone(folder, all);
@@ -658,7 +663,7 @@ function renderCards(folder) {
   if (lateBadge) {
     lateBadge.hidden = !late;
     lateBadge.textContent = `${late} late`;
-    lateBadge.title = `${late} ${state.groupThreads ? "conversation" : "email"}${late === 1 ? "" : "s"} in this column for ${state.todoDays} days or more. Click to show only these`;
+    lateBadge.title = `${late} ${state.groupThreads ? "conversation" : "email"}${late === 1 ? "" : "s"} waiting for ${state.todoDays} days or more. Click to show only these`;
   }
   const container = column.querySelector(".cards");
   // Emptying the list sends it back to the top in WebKit: redrawing keeps the place,
@@ -685,9 +690,9 @@ function renderCards(folder) {
     return;
   }
   // "Load more" when the folder probably has older emails than the ones shown.
-  const limit = state.limits[folder] || state.defaultLimit;
+  const limit = listLimit(folder);
   const loadMore = () => {
-    if (MULTI_KEYS.includes(folder) || all.length < limit) return null;
+    if ((MULTI_KEYS.includes(folder) && folder !== ALL_KEY) || all.length < limit) return null;
     const b = el("button", "load-more", `Show ${state.defaultLimit} older`);
     b.addEventListener("click", () => {
       b.disabled = true;
@@ -755,13 +760,14 @@ const renderWaitingChoices = (current) => renderColumnChoice("set-waiting", curr
 
 // ---------- how long emails have been in a column ----------
 
-/// When each email of a column arrived there, as first seen by the app
-/// (Message-ID -> seconds), kept per account and column. Emails already there
-/// the first time count from their own date when `fromDate`, else from now.
-function columnSince(folder, cards, fromDate, oldKey = null) {
+/// When each finished email arrived in its column, as first seen by the app
+/// (Message-ID -> seconds), kept per account and column: from then on it is
+/// moved away after the chosen days. Only the server's list is remembered:
+/// before it comes the column can be empty or in part, and the emails missing
+/// from it would start again from now.
+function doneSince(folder, cards) {
   const key = `since:${state.accountId}:${folder}`;
-  // Versions before 2.7 kept the Waiting column's times under another name.
-  const saved = local.get(key) ?? (oldKey && local.get(oldKey));
+  const saved = local.get(key);
   let since = null;
   try {
     since = JSON.parse(saved || "null");
@@ -772,10 +778,10 @@ function columnSince(folder, cards, fromDate, oldKey = null) {
   const present = {};
   for (const card of cards) {
     const id = mailId(card.message_id);
-    if (id) present[id] = since[id] ?? (firstTime && fromDate ? card.date : now);
+    if (id) present[id] = since[id] ?? now;
   }
   const text = JSON.stringify(present);
-  if ((cards.length || !firstTime) && text !== saved) local.set(key, text);
+  if (state.fresh.has(folder) && (cards.length || !firstTime) && text !== saved) local.set(key, text);
   return { since: present, now };
 }
 
@@ -784,17 +790,15 @@ function myAddresses() {
   return new Set([state.email, ...(state.senders || []).map((x) => x.email)].map((a) => (a || "").trim().toLowerCase()).filter(Boolean));
 }
 
-/// Whole days an email (or conversation) has waited in its column. A
-/// conversation counts from its newest email written by someone else (my own
-/// replies do not make the work done), or from my newest when it has only
-/// mine. An email counts from when it showed up in the column, or from its
-/// date when it arrived while the app was closed.
+/// Whole days an email (or conversation) of the to-do column has waited, from
+/// the dates of the emails alone: every computer counts the same, and nothing
+/// kept here can be lost. A conversation counts from its newest email written
+/// by someone else (my own replies do not make the work done), or from my
+/// newest when it has only mine.
 function daysInColumn(ctx, members, mine = myAddresses()) {
-  const at = (m) => ctx.since[mailId(m.card.message_id)] ?? ctx.now;
-  const start = Math.min(...members.map(at));
   const theirs = members.filter((m) => !mine.has((m.card.from_address || "").toLowerCase()));
-  const entered = Math.max(...(theirs.length ? theirs : members).map((m) => Math.min(at(m), Math.max(m.card.date, start))));
-  return Math.floor((ctx.now - entered) / 86400);
+  const newest = Math.max(...(theirs.length ? theirs : members).map((m) => m.card.date));
+  return Math.floor((ctx.now - newest) / 86400);
 }
 
 /// How much space an email takes on the server, in the list of the largest.
@@ -814,7 +818,7 @@ function todoTag(members) {
   const days = daysInColumn(ctx, members);
   if (days < state.todoDays) return null;
   const tag = el("span", "wait-tag " + (days >= 2 * state.todoDays ? "overdue" : "late"), `${days}d`);
-  tag.title = `In the to-do column for ${days} days`;
+  tag.title = `To do: the email is ${days} days old`;
   return tag;
 }
 
@@ -826,7 +830,7 @@ async function sweepDone() {
   if (!done || !(state.doneDays > 0) || !state.fresh.has(done) || Date.now() - doneSweptAt < 3600_000) return;
   doneSweptAt = Date.now();
   const cards = state.cards[done] || [];
-  const ctx = columnSince(done, cards, false);
+  const ctx = doneSince(done, cards);
   const old = cards.filter((card) => !card.flagged && card.seen && card.message_id && ctx.now - (ctx.since[mailId(card.message_id)] ?? ctx.now) >= state.doneDays * 86400);
   if (!old.length) return;
   let target;
@@ -852,8 +856,8 @@ function scheduleWaitingRender() {
 }
 
 /// What the waiting column needs to tag its cards: the answers that arrived
-/// (newest card referring to each Message-ID) and since when each email waits.
-function waitingContext(cards) {
+/// (newest card referring to each Message-ID) and my latest emails.
+function waitingContext() {
   refreshSentForWaiting();
   const bare = mailId;
   const me = (state.email || "").toLowerCase();
@@ -882,10 +886,7 @@ function waitingContext(cards) {
       }
     }
   }
-  // When each email entered the column (first seen there); emails already
-  // there the first time count from their own date.
-  const { since, now } = columnSince(waiting, cards, true, "waiting:" + state.accountId);
-  return { bare, answers, mine, since, now };
+  return { bare, answers, mine, now: Math.floor(Date.now() / 1000) };
 }
 
 // The Sent folder is read (newest 200, at most once a minute) so that a
@@ -912,8 +913,8 @@ function refreshSentForWaiting(force = false) {
 /// The answer that arrived to an email (or conversation) of the waiting
 /// column after my last message in it (null when none), and that last message's date.
 function waitingAnswer(members, ctx = state.waitingCtx) {
-  // The wait starts when the email entered the column or when I last wrote in
-  // the conversation, whichever is later; only answers after that count.
+  // The wait starts from the newest email in the column or from when I last
+  // wrote in the conversation, whichever is later; only answers after that count.
   let lastMine = Math.max(...members.map((m) => m.card.date));
   for (const { card } of members) {
     for (const id of [card.message_id, ...(card.thread_refs || [])].map(ctx.bare)) {
@@ -946,9 +947,8 @@ function waitingTags(members) {
     });
     box.append(tag);
   } else if (state.waitingDays > 0) {
-    const entered = Math.min(...members.map((m) => ctx.since[ctx.bare(m.card.message_id)] ?? m.card.date));
-    const started = Math.max(entered, lastMine);
-    const days = Math.floor((ctx.now - started) / 86400);
+    // From the dates of the emails alone, so every computer counts the same.
+    const days = Math.floor((ctx.now - lastMine) / 86400);
     if (days >= state.waitingDays) {
       const tag = el("span", "wait-tag late", `${days}d`);
       tag.title = `No answer yet: waiting for ${days} days`;
