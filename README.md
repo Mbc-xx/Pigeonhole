@@ -70,12 +70,13 @@ variables come from there.
 - **Waiting.** In the column of emails you wait on, a card shows "↩" and the name of who
   answered as soon as an answer arrives in the conversation (click it to open the answer),
   and the days waited ("4d") once it has waited longer than you chose (3 days by
-  default). A reminder you send restarts the count. A notification tells you
-  when an answer arrives.
+  default), from the date of the email. A reminder you send restarts the
+  count. A notification tells you when an answer arrives.
 - **To do.** In the Todo column a card shows the days waited ("6d") after the time you
   chose (5 days by default), in red after twice as long, and the column title
-  counts the late ones. A conversation counts from its newest email written by
-  someone else.
+  counts the late ones. The days come from the date of the email, so they are
+  the same on every computer; a conversation counts from its newest email
+  written by someone else.
 - **Your order.** Drag cards up and down in the Todo column and they stay
   there (pinned ones stay on top). An email that arrives later waits on top as
   "New here" until you place it; the right-click menu moves a card to the top or
@@ -164,7 +165,8 @@ variables come from there.
   `before:`, `date:`, `larger:` (`larger:5mb`, `larger:500kb`) and quotes:
   `from:"Rachel Green" after:2026-10-01 invoice`.
 - **All Mail** lists the 200 most recent emails of every folder, each tagged
-  with its folder.
+  with its folder, and those you loaded in a folder with *Show older*. The same
+  button at the end of the list goes further back.
 - **Largest** (in All Mail) lists the emails of every folder bigger than 1, 5,
   10 or 25 MB, biggest first and each with its size: what to clean up when the
   mailbox is nearly full. Settings → Storage shows how much of the space on the

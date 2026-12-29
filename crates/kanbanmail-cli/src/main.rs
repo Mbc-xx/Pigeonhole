@@ -112,7 +112,15 @@ async fn main() -> Result<()> {
         let mut caches = std::collections::HashMap::new();
         for round in ["first load", "second load (cached)"] {
             let started = std::time::Instant::now();
-            let all = imap::load_all_mail(&mut session, &folders, every.as_deref(), &mut caches, 200).await?;
+            let all = imap::load_all_mail(
+                &mut session,
+                &folders,
+                every.as_deref(),
+                &mut caches,
+                200,
+                &Default::default(),
+            )
+            .await?;
             let mut per_folder: std::collections::BTreeMap<&str, usize> = Default::default();
             for e in &all {
                 *per_folder.entry(e.folder.as_str()).or_default() += 1;
