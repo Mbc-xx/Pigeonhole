@@ -74,10 +74,15 @@ jobs:
         with:
           tool: cargo-audit
       # Fails on a known vulnerability; unmaintained crates are only listed.
-      # RUSTSEC-2026-0724 (zbus, Linux only): a program already running on the
-      # same computer can cut the app off from D-Bus, so notifications and the
-      # single-instance check stop; no data is exposed. The fix needs zbus 6.9,
-      # which the stable Tauri plugins do not use yet. Remove once they do.
-      - run: cargo audit --ignore RUSTSEC-2026-0724
+      # The four ignored advisories are about zbus and zvariant. The app is built
+      # with zbus 5.19.3 and zvariant 5.15.2, which have the fixes. Cargo.lock also
+      # lists zbus 4.4.0 and zvariant 4.2.0, for an optional part of keyring that is
+      # not built, and cargo audit reads the whole file. Remove once they are gone.
+      - run: >-
+          cargo audit
+          --ignore RUSTSEC-2026-0724
+          --ignore RUSTSEC-2026-0740
+          --ignore RUSTSEC-2026-0741
+          --ignore RUSTSEC-2026-0752
       - run: npm audit --audit-level=high
         working-directory: app
